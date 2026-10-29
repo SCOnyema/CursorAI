@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using CursorAI.App.Diagnostics;
 using NAudio.Wave;
 
 namespace CursorAI.App.Speech;
@@ -50,6 +51,7 @@ internal sealed class PiperSpeechSynthesizer : ISpeechSynthesizer
     private WaveOut? _output;
     private DateTime _lastChunkUtc;
     private long _chunksThisUtterance;
+    private long _firstChunkTimestamp;
     private bool _isDisposed;
 
     internal PiperSpeechSynthesizer(string executablePath, string voicePath)
@@ -95,21 +97,50 @@ internal sealed class PiperSpeechSynthesizer : ISpeechSynthesizer
             buffered.ClearBuffer();
             _lastChunkUtc = DateTime.UtcNow;
             _chunksThisUtterance = 0;
+            _firstChunkTimestamp = 0;
         }
+
+        TurnTimeline? timeline = TurnTimeline.Current;
+        timeline?.Set("spoken_chars", single.Length);
 
         _output!.Play();
         await piper.StandardInput.WriteLineAsync(single.AsMemory(), cancellationToken);
         await piper.StandardInput.FlushAsync(cancellationToken);
+        timeline?.Mark(TurnStage.SpeakRequested);
 
         try
         {
             await WaitForSynthesisAsync(cancellationToken);
+            RecordFirstAudio(timeline);
             await WaitForPlaybackAsync(buffered, cancellationToken);
         }
         catch (OperationCanceledException)
         {
+            RecordFirstAudio(timeline);
             Cancel();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Copies the pump's first-chunk time onto the turn. Done here rather than in the pump,
+    /// because the pump outlives turns and would otherwise hold the first turn's timeline.
+    /// </summary>
+    /// <remarks>
+    /// This is when audio enters the playing buffer, not when it leaves the speaker: WaveOut
+    /// adds its own device latency on top, which is not observable from here.
+    /// </remarks>
+    private void RecordFirstAudio(TurnTimeline? timeline)
+    {
+        long first;
+        lock (_gate)
+        {
+            first = _firstChunkTimestamp;
+        }
+
+        if (first != 0)
+        {
+            timeline?.MarkAt(TurnStage.FirstAudio, first);
         }
     }
 
@@ -167,6 +198,8 @@ internal sealed class PiperSpeechSynthesizer : ISpeechSynthesizer
         }
 
         StopProcess();
+        // A start here means this turn pays the model load, e.g. after a cancel restarted Piper.
+        TurnTimeline.Current?.Set("piper_cold_start", true);
 
         ProcessStartInfo startInfo = new(_executablePath)
         {
@@ -216,7 +249,10 @@ internal sealed class PiperSpeechSynthesizer : ISpeechSynthesizer
                 lock (_gate)
                 {
                     _lastChunkUtc = DateTime.UtcNow;
-                    _chunksThisUtterance++;
+                    if (_chunksThisUtterance++ == 0)
+                    {
+                        _firstChunkTimestamp = Stopwatch.GetTimestamp();
+                    }
                 }
 
                 buffered.AddSamples(chunk, 0, read);

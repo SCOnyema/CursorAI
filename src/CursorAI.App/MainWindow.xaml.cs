@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using CursorAI.App.Automation;
 using CursorAI.App.Capture;
 using CursorAI.App.Configuration;
+using CursorAI.App.Diagnostics;
 using CursorAI.App.Input;
 using CursorAI.App.Models;
 using CursorAI.App.Overlay;
@@ -240,10 +241,13 @@ public partial class MainWindow : Window
         CancellationTokenSource cancellationSource = new();
         _visionCancellationSource = cancellationSource;
         Stopwatch elapsed = Stopwatch.StartNew();
+        TurnTimeline timeline = BeginTimeline("explain");
+        string outcome = "failed";
 
         try
         {
             CapturedFrame frame = _screenCaptureService.CaptureMonitorContainingCursor();
+            timeline.Mark(TurnStage.CaptureDone);
 
             Console.WriteLine("Vision analysis started.");
             VisionResult result = await _visionService.AnalyzeAsync(
@@ -251,6 +255,7 @@ public partial class MainWindow : Window
                 frame,
                 requestTargets: true,
                 cancellationSource.Token);
+            RecordResult(timeline, result);
 
             if (!_isShuttingDown)
             {
@@ -260,11 +265,14 @@ public partial class MainWindow : Window
                 Console.WriteLine(result.ResponseText);
                 _responsePanel.ShowAnswer(result.ResponseText, DescribeResult(result));
                 ShowGuidance(activity, frame, result);
+                timeline.Mark(TurnStage.GuidanceShown);
                 await SpeakResponseAsync(activity, result, cancellationSource.Token);
+                outcome = "completed";
             }
         }
         catch (OperationCanceledException)
         {
+            outcome = "cancelled";
             ReportCancelled("Vision analysis", elapsed.Elapsed);
         }
         catch (Exception exception)
@@ -282,6 +290,7 @@ public partial class MainWindow : Window
 
             // Restores the state that was current before this request, rather than assuming Idle.
             activity.Dispose();
+            timeline.Complete(outcome);
         }
     }
 
@@ -690,17 +699,21 @@ public partial class MainWindow : Window
         CancellationTokenSource cancellationSource = new();
         _visionCancellationSource = cancellationSource;
         Stopwatch elapsed = Stopwatch.StartNew();
+        TurnTimeline timeline = BeginTimeline("typed");
+        string outcome = "failed";
 
         try
         {
             Console.WriteLine($"Typed: {question}");
             CapturedFrame frame = _screenCaptureService.CaptureMonitorContainingCursor();
+            timeline.Mark(TurnStage.CaptureDone);
 
             VisionResult result = await _visionService.AnalyzeAsync(
                 question,
                 frame,
                 requestTargets: true,
                 cancellationSource.Token);
+            RecordResult(timeline, result);
 
             if (_isShuttingDown)
             {
@@ -713,10 +726,13 @@ public partial class MainWindow : Window
             Console.WriteLine(result.ResponseText);
             _responsePanel.ShowAnswer(result.ResponseText, DescribeResult(result));
             ShowGuidance(activity, frame, result);
+            timeline.Mark(TurnStage.GuidanceShown);
             await SpeakResponseAsync(activity, result, cancellationSource.Token);
+            outcome = "completed";
         }
         catch (OperationCanceledException)
         {
+            outcome = "cancelled";
             ReportCancelled("Typed question", elapsed.Elapsed);
         }
         catch (Exception exception)
@@ -732,6 +748,7 @@ public partial class MainWindow : Window
 
             cancellationSource.Dispose();
             activity.Dispose();
+            timeline.Complete(outcome);
         }
     }
 
@@ -920,6 +937,8 @@ public partial class MainWindow : Window
         CancellationTokenSource cancellationSource = new();
         _visionCancellationSource = cancellationSource;
         Stopwatch elapsed = Stopwatch.StartNew();
+        TurnTimeline timeline = BeginTimeline("voice");
+        string outcome = "failed";
 
         try
         {
@@ -936,6 +955,7 @@ public partial class MainWindow : Window
 
             if (string.IsNullOrWhiteSpace(question))
             {
+                outcome = "no_speech";
                 Console.WriteLine("Nothing was recognised; voice turn abandoned.");
                 _responsePanel.ShowFailure(
                     "I did not catch that." + Environment.NewLine + Environment.NewLine
@@ -948,6 +968,7 @@ public partial class MainWindow : Window
             // Capture only after the question is known, so the screen reflects what is being
             // asked about rather than whatever was showing when the hotkey was pressed.
             CapturedFrame frame = _screenCaptureService.CaptureMonitorContainingCursor();
+            timeline.Mark(TurnStage.CaptureDone);
             activity.SetState(BuddyState.Thinking);
 
             VisionResult result = await _visionService.AnalyzeAsync(
@@ -955,6 +976,7 @@ public partial class MainWindow : Window
                 frame,
                 requestTargets: true,
                 cancellationSource.Token);
+            RecordResult(timeline, result);
 
             if (_isShuttingDown)
             {
@@ -969,10 +991,13 @@ public partial class MainWindow : Window
 
             // Guidance first, so the highlight is on screen while the answer is read out.
             ShowGuidance(activity, frame, result);
+            timeline.Mark(TurnStage.GuidanceShown);
             await SpeakResponseAsync(activity, result, cancellationSource.Token);
+            outcome = "completed";
         }
         catch (OperationCanceledException)
         {
+            outcome = "cancelled";
             ReportCancelled("Voice turn", elapsed.Elapsed);
         }
         catch (Exception exception)
@@ -988,7 +1013,37 @@ public partial class MainWindow : Window
 
             cancellationSource.Dispose();
             activity.Dispose();
+            timeline.Complete(outcome);
         }
+    }
+
+    /// <summary>
+    /// Starts timing a turn. Engine descriptions are recorded so a log line says which
+    /// recogniser and provider produced its numbers.
+    /// </summary>
+    private TurnTimeline BeginTimeline(string kind)
+    {
+        TurnTimeline timeline = TurnTimeline.Begin(kind);
+        timeline.Set("recognizer", _speechServices.Recognizer?.Description);
+        timeline.Set("synthesizer", _speechServices.Synthesizer?.Description);
+        timeline.Set("provider", ((App)Application.Current).ProviderDisplayName);
+        return timeline;
+    }
+
+    private static void RecordResult(TurnTimeline timeline, VisionResult result)
+    {
+        timeline.Mark(TurnStage.ResponseParsed);
+        timeline.Set("model", result.Model);
+        timeline.Set("total_tokens", result.Usage?.TotalTokens);
+        timeline.Set("input_tokens", result.Usage?.InputTokens);
+        timeline.Set("output_tokens", result.Usage?.OutputTokens);
+        timeline.Set("thought_tokens", result.Usage?.ThoughtTokens);
+        timeline.Set("provider_latency_ms", result.Latency is { } latency
+            ? Math.Round(latency.TotalMilliseconds, 1)
+            : (double?)null);
+        timeline.Set("targets", result.Targets?.Count ?? 0);
+        timeline.Set("follow_up_turns", result.FollowUpTurns);
+        timeline.Set("response_chars", result.ResponseText.Length);
     }
 
     /// <summary>

@@ -107,7 +107,9 @@ internal static class FileLog
         try
         {
             DateTime cutoff = DateTime.Now.AddDays(-RetainedDays);
-            foreach (string file in Directory.EnumerateFiles(LogDirectory, "cursorai-*.log"))
+            IEnumerable<string> files = Directory.EnumerateFiles(LogDirectory, "cursorai-*.log")
+                .Concat(Directory.EnumerateFiles(LogDirectory, "turns-*.jsonl"));
+            foreach (string file in files)
             {
                 if (File.GetLastWriteTime(file) < cutoff)
                 {

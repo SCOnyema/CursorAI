@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows.Media.Imaging;
 using CursorAI.App.Capture;
+using CursorAI.App.Diagnostics;
 
 namespace CursorAI.App.Vision;
 
@@ -40,6 +41,8 @@ public sealed class VisionService
         cancellationToken.ThrowIfCancellationRequested();
 
         byte[] pngData = EncodePng(frame);
+        TurnTimeline.Current?.Mark(TurnStage.ImageEncoded);
+        TurnTimeline.Current?.Set("png_bytes", pngData.Length);
         IReadOnlyList<ConversationTurn> history = Conversation.Recent(DateTimeOffset.Now);
         VisionRequest request = new(
             userPrompt,

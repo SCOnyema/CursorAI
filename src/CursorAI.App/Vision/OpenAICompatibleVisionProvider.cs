@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CursorAI.App.Configuration;
+using CursorAI.App.Diagnostics;
 
 namespace CursorAI.App.Vision;
 
@@ -100,8 +101,14 @@ public sealed class OpenAICompatibleVisionProvider : IVisionProvider
             httpRequest.Content = new ByteArrayContent(body);
             httpRequest.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
 
+            TurnTimeline? timeline = TurnTimeline.Current;
+            timeline?.Mark(TurnStage.FirstRequestSent);
+            timeline?.MarkLatest(TurnStage.RequestSent);
+            timeline?.Set("attempts", attempt);
+
             using HttpResponseMessage response = await SendAsync(httpRequest, cancellationToken);
-            string json = await response.Content.ReadAsStringAsync(cancellationToken);
+            timeline?.MarkLatest(TurnStage.ResponseHeaders);
+            string json = await TimedHttpBody.ReadAsStringAsync(response.Content, cancellationToken);
 
             if (response.IsSuccessStatusCode)
             {

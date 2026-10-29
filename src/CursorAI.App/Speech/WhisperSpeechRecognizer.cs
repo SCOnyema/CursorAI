@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using CursorAI.App.Diagnostics;
 using Whisper.net;
 
 namespace CursorAI.App.Speech;
@@ -105,6 +106,7 @@ internal sealed class WhisperSpeechRecognizer : ISpeechRecognizer
 
                 if (!keepRecording() && elapsed.Elapsed >= minimum)
                 {
+                    TurnTimeline.Current?.Mark(TurnStage.KeyReleased);
                     break;
                 }
             }
@@ -114,11 +116,23 @@ internal sealed class WhisperSpeechRecognizer : ISpeechRecognizer
             // Stop capture even when cancelled, so the device is never left open.
         }
 
-        return _recorder.StopAndRead();
+        // Reached the timeout without a release: the end of recording stands in for it.
+        TurnTimeline? timeline = TurnTimeline.Current;
+        timeline?.Mark(TurnStage.KeyReleased);
+
+        byte[] pcm = _recorder.StopAndRead();
+        timeline?.Mark(TurnStage.AudioReady);
+        timeline?.Set("audio_seconds", Math.Round(
+            pcm.Length / (double)(MicrophoneRecorder.SampleRate * MicrophoneRecorder.Channels
+                * (MicrophoneRecorder.BitsPerSample / 8)), 2));
+        return pcm;
     }
 
     private async Task<string?> TranscribeAsync(byte[] pcm, CancellationToken cancellationToken)
     {
+        // The first transcription loads the model, which is a one-off cost worth separating
+        // from steady-state numbers.
+        TurnTimeline.Current?.Set("whisper_cold_load", _factory is null);
         _factory ??= WhisperFactory.FromPath(_modelPath);
 
         using WhisperProcessor processor = _factory.CreateBuilder()
@@ -137,6 +151,7 @@ internal sealed class WhisperSpeechRecognizer : ISpeechRecognizer
         }
 
         string text = transcript.ToString().Trim();
+        TurnTimeline.Current?.Mark(TurnStage.TranscriptReady);
 
         // Whisper emits bracketed annotations such as [BLANK_AUDIO] or (silence) for audio with
         // no speech in it. Those are not a question the user asked.

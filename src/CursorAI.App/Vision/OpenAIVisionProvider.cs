@@ -1,5 +1,6 @@
 using System.ClientModel;
 using CursorAI.App.Configuration;
+using CursorAI.App.Diagnostics;
 using OpenAI.Responses;
 
 namespace CursorAI.App.Vision;
@@ -51,7 +52,13 @@ public sealed class OpenAIVisionProvider : IVisionProvider
 
         CreateResponseOptions options = BuildOptions(ResolveModel(), contextualPrompt, imageData);
 
+        // The SDK hides the HTTP exchange, so only send and completion are observable here:
+        // first byte stays unrecorded rather than being reported as something it is not.
+        TurnTimeline? timeline = TurnTimeline.Current;
+        timeline?.Mark(TurnStage.FirstRequestSent);
+        timeline?.MarkLatest(TurnStage.RequestSent);
         ResponseResult response = await client.CreateResponseAsync(options, cancellationToken);
+        timeline?.MarkLatest(TurnStage.LastByte);
         string responseText = response.GetOutputText();
         if (string.IsNullOrWhiteSpace(responseText))
         {
