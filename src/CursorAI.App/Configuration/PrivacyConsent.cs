@@ -65,7 +65,9 @@ public static class PrivacyConsent
         + "capture, and no screen recording"
         + Environment.NewLine + Environment.NewLine
         + "It goes only to the provider you choose in settings: Google Gemini, OpenAI, "
-        + "Anthropic Claude, or an endpoint you configure yourself."
+        + "Anthropic Claude, or an endpoint you configure yourself. If you also list backup "
+        + "providers, a backup receives it only when your chosen provider is unavailable, and "
+        + "the answer says which provider replied."
         + Environment.NewLine + Environment.NewLine
         + "Gemini and OpenAI requests are marked as not-for-retention. Anthropic's API has no "
         + "such per-request setting, so Claude requests are kept under Anthropic's own API "

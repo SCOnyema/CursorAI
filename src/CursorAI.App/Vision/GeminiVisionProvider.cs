@@ -126,14 +126,20 @@ public sealed class GeminiVisionProvider : IVisionProvider
             if (!canRetry)
             {
                 GeminiApiError error = ParseApiError(responseJson);
-                throw new InvalidOperationException(GeminiApiErrorDiagnostics.FormatApiError(
+                string message = GeminiApiErrorDiagnostics.FormatApiError(
                     response.StatusCode,
                     error.Code,
                     error.Status,
                     error.Message,
                     apiKey,
                     attempt,
-                    ReadRetryAfter(response)));
+                    ReadRetryAfter(response));
+
+                // Busy, rate-limited or failing on Google's side: a backup provider may answer.
+                // Anything else, a bad key or request included, is this request's own fault.
+                throw IsTransient(response.StatusCode)
+                    ? new VisionProviderUnavailableException(message)
+                    : new InvalidOperationException(message);
             }
 
             await Task.Delay(retryDelay, cancellationToken);
@@ -303,12 +309,12 @@ public sealed class GeminiVisionProvider : IVisionProvider
         }
         catch (HttpRequestException exception)
         {
-            throw new InvalidOperationException(
-                GeminiApiErrorDiagnostics.FormatTransportError(exception, apiKey));
+            throw new VisionProviderUnavailableException(
+                GeminiApiErrorDiagnostics.FormatTransportError(exception, apiKey), exception);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new InvalidOperationException(
+            throw new VisionProviderUnavailableException(
                 GeminiApiErrorDiagnostics.FormatCancellation(
                     exception,
                     applicationCancellationRequested: false,

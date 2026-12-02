@@ -12,6 +12,7 @@ internal static class VisionProviderFactory
 {
     internal const string ProviderEnvironmentVariable = "CURSORAI_VISION_PROVIDER";
     internal const string DefaultProviderName = "gemini";
+    internal const string FallbackEnvironmentVariable = "CURSORAI_FALLBACK_PROVIDERS";
 
     internal static IVisionProvider Create()
     {
@@ -24,7 +25,68 @@ internal static class VisionProviderFactory
     /// </summary>
     internal static SwitchingVisionProvider CreateSwitching()
     {
-        return new SwitchingVisionProvider(ResolveConfiguredName, Create);
+        return new SwitchingVisionProvider(ResolveSelection, CreateFromSelection);
+    }
+
+    /// <summary>
+    /// The chosen provider and its backups as one value, "primary|backup1,backup2", so a change
+    /// to either rebuilds the chain.
+    /// </summary>
+    internal static string ResolveSelection()
+    {
+        string? fallbacks = AppConfiguration.Resolve(
+            FallbackEnvironmentVariable,
+            static settings => settings.FallbackProviders);
+        return FormatSelection(ResolveConfiguredName(), fallbacks);
+    }
+
+    internal static string FormatSelection(string? primary, string? fallbacks)
+    {
+        string first = Normalize(primary);
+        IEnumerable<string> backups = (fallbacks ?? string.Empty)
+            .Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries)
+            .Select(Normalize)
+            .Where(name => name != first)
+            .Distinct();
+        return $"{first}|{string.Join(",", backups)}";
+    }
+
+    /// <summary>
+    /// Builds the provider for a selection. With no backups this is exactly the chosen
+    /// provider; with backups it is a chain that moves on only when one is unavailable.
+    /// </summary>
+    internal static IVisionProvider CreateFromSelection(string? selection)
+    {
+        string[] halves = (selection ?? string.Empty).Split('|');
+        string primary = Normalize(halves[0]);
+        string[] backups = halves.Length > 1
+            ? halves[1].Split(',', StringSplitOptions.RemoveEmptyEntries)
+            : [];
+
+        if (backups.Length == 0)
+        {
+            return Create(primary);
+        }
+
+        List<(string Name, IVisionProvider Provider)> chain = [];
+        try
+        {
+            foreach (string name in backups.Prepend(primary))
+            {
+                chain.Add((name, Create(name)));
+            }
+        }
+        catch
+        {
+            foreach ((_, IVisionProvider built) in chain)
+            {
+                built.Dispose();
+            }
+
+            throw;
+        }
+
+        return new FallbackVisionProvider(chain);
     }
 
     internal static string? ResolveConfiguredName()

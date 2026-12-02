@@ -17,6 +17,7 @@
             <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" Text="Vision provider credentials" Foreground="White"
@@ -74,14 +75,18 @@
             </StackPanel>
         </Grid>
 
-        <TextBlock Grid.Row="9" Foreground="#9A95B8" FontSize="11" TextWrapping="Wrap"
+        <TextBlock Grid.Row="9" Text="Backup providers (optional, comma-separated, e.g. openai, gemini)"
+                   Foreground="#C9C5E0" FontSize="12" Margin="0,0,0,4" />
+        <TextBox Grid.Row="10" x:Name="FallbackBox" Height="26" FontSize="12" Padding="6,3,6,3"
+                 Margin="0,0,0,4" />
+        <TextBlock Grid.Row="11" Foreground="#9A95B8" FontSize="11" TextWrapping="Wrap"
                    Margin="0,0,0,14"
-                   Text="Changes apply to the next question; no restart needed." />
+                   Text="Backups are used only when the chosen provider is down, overloaded or rate-limited, and the answer says which one replied. Changes apply to the next question; no restart needed." />
 
-        <TextBlock Grid.Row="10" x:Name="StatusText" Foreground="#FF9F43" FontSize="11"
+        <TextBlock Grid.Row="12" x:Name="StatusText" Foreground="#FF9F43" FontSize="11"
                    TextWrapping="Wrap" Margin="0,0,0,12" Visibility="Collapsed" />
 
-        <StackPanel Grid.Row="11" Orientation="Horizontal" HorizontalAlignment="Right">
+        <StackPanel Grid.Row="13" Orientation="Horizontal" HorizontalAlignment="Right">
             <CheckBox x:Name="ShowKeyBox" Content="Show key" Foreground="#9A95B8" FontSize="11"
                       VerticalAlignment="Center" Margin="0,0,16,0"
                       Checked="ShowKeyBox_Changed" Unchecked="ShowKeyBox_Changed" />

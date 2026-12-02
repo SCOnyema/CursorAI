@@ -376,7 +376,7 @@ public class GeminiVisionProviderTests
         using HttpClient client = new(handler);
         GeminiVisionProvider provider = new(client);
 
-        InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
+        VisionProviderUnavailableException exception = await Assert.ThrowsAsync<VisionProviderUnavailableException>(
             () => provider.AnalyzeAsync(CreateVisionRequest([1, 2, 3]), CancellationToken.None));
 
         Assert.Equal(GeminiVisionProvider.MaxAttempts, handler.CallCount);
@@ -426,7 +426,7 @@ public class GeminiVisionProviderTests
         using HttpClient client = new(handler);
         GeminiVisionProvider provider = new(client);
 
-        InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
+        VisionProviderUnavailableException exception = await Assert.ThrowsAsync<VisionProviderUnavailableException>(
             () => provider.AnalyzeAsync(CreateVisionRequest([1, 2, 3]), CancellationToken.None));
 
         Assert.Equal(1, handler.CallCount);
@@ -506,7 +506,7 @@ public class GeminiVisionProviderTests
         using HttpClient client = new(handler);
         GeminiVisionProvider provider = new(client);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        await Assert.ThrowsAsync<VisionProviderUnavailableException>(
             () => provider.AnalyzeAsync(CreateVisionRequest([1, 2, 3]), CancellationToken.None));
 
         Assert.Equal(1, handler.CallCount);

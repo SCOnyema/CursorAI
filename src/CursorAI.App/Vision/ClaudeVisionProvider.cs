@@ -41,6 +41,7 @@ public sealed class ClaudeVisionProvider : IVisionProvider
     private readonly HttpClient? _httpClient;
     private readonly string? _fixedApiKey;
     private readonly string? _fixedModel;
+    private readonly int _maxRetries = 2;
 
     private AnthropicClient? _client;
     private string? _clientApiKey;
@@ -52,8 +53,9 @@ public sealed class ClaudeVisionProvider : IVisionProvider
     }
 
     /// <summary>For tests: a fixed transport, key and model, with no configuration lookup.</summary>
-    internal ClaudeVisionProvider(HttpClient httpClient, string apiKey, string model)
+    internal ClaudeVisionProvider(HttpClient httpClient, string apiKey, string model, int maxRetries = 2)
     {
+        _maxRetries = maxRetries;
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
@@ -123,13 +125,23 @@ public sealed class ClaudeVisionProvider : IVisionProvider
         {
             // The SDK has already retried what is retryable. What reaches here is the provider's
             // own answer, so it is reported with its status and message, minus any credential.
-            throw new InvalidOperationException(DescribeApiError(exception, _clientApiKey));
+            string message = DescribeApiError(exception, _clientApiKey);
+            throw IsTransient(exception)
+                ? new VisionProviderUnavailableException(message, exception)
+                : new InvalidOperationException(message, exception);
         }
         catch (HttpRequestException exception)
         {
-            throw new InvalidOperationException(
+            throw new VisionProviderUnavailableException(
                 "Could not reach the Anthropic API. "
-                + GeminiApiErrorDiagnostics.FormatTransportError(exception, _clientApiKey));
+                + GeminiApiErrorDiagnostics.FormatTransportError(exception, _clientApiKey),
+                exception);
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new VisionProviderUnavailableException(
+                $"The Anthropic API did not answer within {RequestTimeout.TotalSeconds:F0} seconds.",
+                exception);
         }
 
         timeline?.MarkLatest(TurnStage.LastByte);
@@ -222,6 +234,16 @@ public sealed class ClaudeVisionProvider : IVisionProvider
             Targets: payload?.Targets);
     }
 
+    /// <summary>
+    /// Rate-limited, overloaded or failing on Anthropic's side: another provider may answer.
+    /// </summary>
+    internal static bool IsTransient(AnthropicApiException exception) =>
+        exception is AnthropicRateLimitException
+            or AnthropicOverloadedException
+            or AnthropicServiceUnavailableException
+            or AnthropicGatewayTimeoutException
+            or Anthropic5xxException;
+
     internal static string DescribeApiError(AnthropicApiException exception, string? apiKey)
     {
         // The SDK raises one exception type per failure (AnthropicUnauthorizedException,
@@ -280,7 +302,7 @@ public sealed class ClaudeVisionProvider : IVisionProvider
             {
                 ApiKey = apiKey,
                 HttpClient = httpClient,
-                MaxRetries = 2
+                MaxRetries = _maxRetries
             };
             _clientApiKey = apiKey;
             return _client;

@@ -16,13 +16,21 @@ namespace CursorAI.App.Vision;
 /// <param name="FollowUpTurns">
 /// Earlier exchanges sent with this question as conversation history; zero for a fresh one.
 /// </param>
+/// <param name="AnsweredBy">
+/// Provider that answered, when backup providers are configured; null otherwise.
+/// </param>
+/// <param name="FallbackNote">
+/// Why a backup answered instead of the chosen provider, or null when the chosen one did.
+/// </param>
 public sealed record VisionResult(
     string ResponseText,
     string? Model = null,
     VisionUsage? Usage = null,
     TimeSpan? Latency = null,
     IReadOnlyList<VisionTarget>? Targets = null,
-    int FollowUpTurns = 0);
+    int FollowUpTurns = 0,
+    string? AnsweredBy = null,
+    string? FallbackNote = null);
 
 /// <summary>
 /// One on-screen element the model located, for visual guidance to point at.

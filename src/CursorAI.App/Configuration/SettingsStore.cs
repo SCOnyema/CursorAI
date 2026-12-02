@@ -77,7 +77,8 @@ public sealed class SettingsStore
                     stored.ConsentVersion,
                     stored.OpenAiModel,
                     Unprotect(stored.AnthropicApiKey),
-                    stored.ClaudeModel);
+                    stored.ClaudeModel,
+                    stored.FallbackProviders);
         }
         catch (Exception exception) when (exception is IOException
             or UnauthorizedAccessException
@@ -103,7 +104,8 @@ public sealed class SettingsStore
             settings.ConsentVersion,
             Blank(settings.OpenAiModel),
             Protect(settings.AnthropicApiKey),
-            Blank(settings.ClaudeModel));
+            Blank(settings.ClaudeModel),
+            Blank(settings.FallbackProviders));
 
         // Written through a temporary file so an interrupted save cannot leave a half-written
         // settings file that then fails to parse.
@@ -160,5 +162,6 @@ public sealed class SettingsStore
         int? ConsentVersion = null,
         string? OpenAiModel = null,
         string? AnthropicApiKey = null,
-        string? ClaudeModel = null);
+        string? ClaudeModel = null,
+        string? FallbackProviders = null);
 }

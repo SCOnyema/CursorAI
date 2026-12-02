@@ -11,6 +11,10 @@ namespace CursorAI.App.Configuration;
 /// <param name="OpenAiModel">OpenAI model override, or null for the built-in default.</param>
 /// <param name="AnthropicApiKey">Anthropic credential, used only when Claude is selected.</param>
 /// <param name="ClaudeModel">Claude model override, or null for the built-in default.</param>
+/// <param name="FallbackProviders">
+/// Comma-separated backup providers tried in order when the chosen one is temporarily
+/// unavailable, or null for none.
+/// </param>
 public sealed record UserSettings(
     string? GeminiApiKey = null,
     string? OpenAiApiKey = null,
@@ -19,7 +23,8 @@ public sealed record UserSettings(
     int? ConsentVersion = null,
     string? OpenAiModel = null,
     string? AnthropicApiKey = null,
-    string? ClaudeModel = null)
+    string? ClaudeModel = null,
+    string? FallbackProviders = null)
 {
     public static UserSettings Empty { get; } = new();
 

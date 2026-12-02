@@ -365,6 +365,12 @@ public partial class MainWindow : Window
     {
         List<string> parts = [];
 
+        // First, because a backup vendor receiving the screen is the thing to notice.
+        if (result.FallbackNote is { } note)
+        {
+            parts.Add($"answered by {result.AnsweredBy} ({note})");
+        }
+
         if (!string.IsNullOrWhiteSpace(result.Model))
         {
             parts.Add($"model={result.Model}");
@@ -1061,6 +1067,7 @@ public partial class MainWindow : Window
     {
         timeline.Mark(TurnStage.ResponseParsed);
         timeline.Set("model", result.Model);
+        timeline.Set("answered_by", result.AnsweredBy);
         timeline.Set("total_tokens", result.Usage?.TotalTokens);
         timeline.Set("input_tokens", result.Usage?.InputTokens);
         timeline.Set("output_tokens", result.Usage?.OutputTokens);

@@ -123,13 +123,16 @@ public sealed class OpenAICompatibleVisionProvider : IVisionProvider
 
             if (!transient || attempt >= MaxAttempts)
             {
-                throw new InvalidOperationException(GeminiApiErrorDiagnostics.FormatApiError(
+                string message = GeminiApiErrorDiagnostics.FormatApiError(
                     response.StatusCode,
                     apiCode: null,
                     apiStatus: null,
                     apiMessage: json,
                     _apiKey,
-                    attempt));
+                    attempt);
+                throw transient
+                    ? new VisionProviderUnavailableException(message)
+                    : new InvalidOperationException(message);
             }
 
             await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, attempt - 1)), cancellationToken);
@@ -211,9 +214,16 @@ public sealed class OpenAICompatibleVisionProvider : IVisionProvider
         }
         catch (HttpRequestException exception)
         {
-            throw new InvalidOperationException(
+            throw new VisionProviderUnavailableException(
                 $"Could not reach {Endpoint}. "
-                + GeminiApiErrorDiagnostics.FormatTransportError(exception, _apiKey));
+                + GeminiApiErrorDiagnostics.FormatTransportError(exception, _apiKey),
+                exception);
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new VisionProviderUnavailableException(
+                $"{Endpoint} did not answer within {_httpClient.Timeout.TotalSeconds:F0} seconds.",
+                exception);
         }
     }
 

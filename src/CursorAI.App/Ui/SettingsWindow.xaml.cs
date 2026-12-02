@@ -42,6 +42,7 @@ public partial class SettingsWindow : Window
         OpenAiModelBox.Text = settings.OpenAiModel ?? string.Empty;
         AnthropicKeyBox.Password = settings.AnthropicApiKey ?? string.Empty;
         ClaudeModelBox.Text = settings.ClaudeModel ?? string.Empty;
+        FallbackBox.Text = settings.FallbackProviders ?? string.Empty;
 
         string provider = settings.Provider ?? VisionProviderFactory.DefaultProviderName;
         ProviderBox.SelectedItem = ProviderBox.Items
@@ -68,6 +69,7 @@ public partial class SettingsWindow : Window
             ("OPENAI_MODEL", "OpenAI model"),
             ("ANTHROPIC_API_KEY", "Anthropic key"),
             ("CLAUDE_MODEL", "Claude model"),
+            (VisionProviderFactory.FallbackEnvironmentVariable, "Backup providers"),
         ];
 
         string[] overridden =
@@ -116,7 +118,8 @@ public partial class SettingsWindow : Window
             ModelBox.Text,
             OpenAiModelBox.Text,
             AnthropicKeyBox.Password,
-            ClaudeModelBox.Text);
+            ClaudeModelBox.Text,
+            FallbackBox.Text);
 
         try
         {
@@ -160,7 +163,8 @@ public partial class SettingsWindow : Window
         string? geminiModel,
         string? openAiModel,
         string? anthropicKey = null,
-        string? claudeModel = null) =>
+        string? claudeModel = null,
+        string? fallbackProviders = null) =>
         current with
         {
             GeminiApiKey = Blank(geminiKey),
@@ -169,7 +173,8 @@ public partial class SettingsWindow : Window
             GeminiModel = Blank(geminiModel),
             OpenAiModel = Blank(openAiModel),
             AnthropicApiKey = Blank(anthropicKey),
-            ClaudeModel = Blank(claudeModel)
+            ClaudeModel = Blank(claudeModel),
+            FallbackProviders = Blank(fallbackProviders)
         };
 
     private static string? Blank(string? value) =>

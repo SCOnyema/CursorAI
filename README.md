@@ -13,7 +13,7 @@ V0.1 Cursor Companion and V0.2 Controls & State are complete. V0.3.3 now include
 - `ClaudeVisionProvider`, using `claude-opus-5-5` through the Anthropic Messages API (official Anthropic SDK)
 - `OpenAICompatibleVisionProvider`, reaching any endpoint that speaks the OpenAI chat-completions API
 
-There is no automatic fallback between providers. The active provider is chosen by `CURSORAI_VISION_PROVIDER`, or in the settings window (**Ctrl + Alt + K**), which offers `gemini`, `openai` and `claude` along with their keys and models. A changed provider, key or model applies to the next request, with no restart. `compatible` is configured through environment variables only:
+There is no automatic fallback between providers unless you ask for one (see *Backup providers* below). The active provider is chosen by `CURSORAI_VISION_PROVIDER`, or in the settings window (**Ctrl + Alt + K**), which offers `gemini`, `openai` and `claude` along with their keys and models. A changed provider, key or model applies to the next request, with no restart. `compatible` is configured through environment variables only:
 
 | Value | Reaches | Credential |
 |---|---|---|
@@ -31,6 +31,16 @@ $env:OPENAI_MODEL             = "gpt-5.4-mini"   # optional; this is the default
 Like Gemini, OpenAI requests are sent with storage turned off (`store=false`), so the response is not kept for later retrieval. Anthropic's API has no per-request retention setting, so Claude requests fall under Anthropic's API data-retention terms; the privacy disclosure says so. The request timeout is 120 seconds on every provider.
 
 Claude responses are streamed, so first and last byte are measured like the other hand-rolled paths. Requests opt into Anthropic's server-side refusal fallbacks: if a safety classifier declines, Anthropic answers with a fallback model inside the same call instead of returning nothing. `CLAUDE_MODEL` (or the settings window) switches model, for example `claude-sonnet-5-5` or `claude-haiku-5-5` for faster, cheaper answers.
+
+### Backup providers
+
+Optional. List providers to try, in order, when the chosen one is temporarily unavailable - rate-limited (including an exhausted daily quota), overloaded, failing on the vendor's side, timed out or unreachable - in the settings window or as an environment variable:
+
+```powershell
+$env:CURSORAI_FALLBACK_PROVIDERS = "openai, gemini"
+```
+
+Nothing else moves a request on: a bad key, a bad request, a refusal or an unreadable answer is reported as it is, because another vendor would not fix it. When a backup answers, the response panel says which one and why (for example `answered by openai (claude unavailable)`), and the turn log records it as `answered_by` and `fallback_from`, so a screen is never sent to a second vendor silently.
 
 ### Other providers through the compatible endpoint
 

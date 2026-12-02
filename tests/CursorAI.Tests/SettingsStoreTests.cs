@@ -55,6 +55,16 @@ public class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void SaveThenLoad_RoundTripsBackupProviders()
+    {
+        UserSettings saved = new(Provider: "claude", FallbackProviders: "openai, gemini");
+
+        Store.Save(saved);
+
+        Assert.Equal(saved, Store.Load());
+    }
+
+    [Fact]
     public void Save_DoesNotWriteTheAnthropicKeyAsPlaintext()
     {
         const string key = "sk-ant-a-very-recognisable-secret";

@@ -1,4 +1,5 @@
 using System.ClientModel;
+using System.Net.Http;
 using CursorAI.App.Configuration;
 using CursorAI.App.Diagnostics;
 using OpenAI.Responses;
@@ -57,7 +58,30 @@ public sealed class OpenAIVisionProvider : IVisionProvider
         TurnTimeline? timeline = TurnTimeline.Current;
         timeline?.Mark(TurnStage.FirstRequestSent);
         timeline?.MarkLatest(TurnStage.RequestSent);
-        ResponseResult response = await client.CreateResponseAsync(options, cancellationToken);
+        ResponseResult response;
+        try
+        {
+            response = await client.CreateResponseAsync(options, cancellationToken);
+        }
+        catch (ClientResultException exception) when (IsTransient(exception.Status))
+        {
+            // The SDK has spent its own retries; a backup provider may still answer.
+            throw new VisionProviderUnavailableException(
+                $"OpenAI is unavailable (HTTP {exception.Status}): {exception.Message}",
+                exception);
+        }
+        catch (HttpRequestException exception)
+        {
+            throw new VisionProviderUnavailableException(
+                $"Could not reach OpenAI: {exception.Message}", exception);
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new VisionProviderUnavailableException(
+                $"OpenAI did not answer within {RequestTimeout.TotalSeconds:F0} seconds.",
+                exception);
+        }
+
         timeline?.MarkLatest(TurnStage.LastByte);
         string responseText = response.GetOutputText();
         if (string.IsNullOrWhiteSpace(responseText))
@@ -99,6 +123,10 @@ public sealed class OpenAIVisionProvider : IVisionProvider
         ]));
         return options;
     }
+
+    /// <summary>Rate-limited or failing on OpenAI's side; 0 means no response at all.</summary>
+    internal static bool IsTransient(int status) =>
+        status is 0 or 429 or 500 or 502 or 503 or 504;
 
     internal static string ResolveModel()
     {
