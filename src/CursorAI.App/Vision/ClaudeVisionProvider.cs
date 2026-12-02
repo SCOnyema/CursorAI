@@ -1,0 +1,300 @@
+using System.Net.Http;
+using System.Text;
+using Anthropic;
+using Anthropic.Exceptions;
+using Anthropic.Models.Beta;
+using Anthropic.Models.Beta.Messages;
+using CursorAI.App.Configuration;
+using CursorAI.App.Diagnostics;
+
+namespace CursorAI.App.Vision;
+
+/// <summary>
+/// Vision through Anthropic's Messages API, using the official Anthropic SDK.
+/// </summary>
+/// <remarks>
+/// The response is streamed even though the result is still returned whole. Streaming lets
+/// first byte and last byte be measured like the hand-rolled providers do, keeps long
+/// thinking-plus-answer responses clear of HTTP timeouts, and leaves the text deltas ready for
+/// speaking while the answer is still arriving.
+///
+/// The beta endpoint is used only for server-side refusal fallbacks: if a safety classifier
+/// declines the request, Anthropic re-serves it on a fallback model inside the same call
+/// rather than returning nothing.
+/// </remarks>
+public sealed class ClaudeVisionProvider : IVisionProvider
+{
+    internal const string ApiKeyEnvironmentVariable = "ANTHROPIC_API_KEY";
+    internal const string ModelEnvironmentVariable = "CLAUDE_MODEL";
+    internal const string DefaultModel = "claude-opus-5-5";
+
+    /// <summary>
+    /// Room for adaptive thinking plus a spoken-length answer. Thinking counts against this cap,
+    /// and streaming means a large cap carries no timeout risk.
+    /// </summary>
+    internal const int MaxOutputTokens = 64000;
+
+    /// <summary>Matches the other providers.</summary>
+    internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(120);
+
+    private readonly object _clientGate = new();
+    private readonly HttpClient? _httpClient;
+    private readonly string? _fixedApiKey;
+    private readonly string? _fixedModel;
+
+    private AnthropicClient? _client;
+    private string? _clientApiKey;
+    private HttpClient? _ownedHttpClient;
+    private bool _isDisposed;
+
+    public ClaudeVisionProvider()
+    {
+    }
+
+    /// <summary>For tests: a fixed transport, key and model, with no configuration lookup.</summary>
+    internal ClaudeVisionProvider(HttpClient httpClient, string apiKey, string model)
+    {
+        _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+        ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
+        ArgumentException.ThrowIfNullOrWhiteSpace(model);
+        _fixedApiKey = apiKey;
+        _fixedModel = model;
+    }
+
+    public string Description => $"Claude ({CurrentModel}) via the Anthropic Messages API";
+
+    private string CurrentModel => _fixedModel ?? ResolveModel();
+
+    public async Task<VisionResult> AnalyzeAsync(
+        VisionRequest request,
+        CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        ArgumentNullException.ThrowIfNull(request);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        AnthropicClient client = GetClient();
+        string model = CurrentModel;
+        MessageCreateParams parameters = BuildParameters(model, VisionPromptBuilder.Build(request), request);
+
+        TurnTimeline? timeline = TurnTimeline.Current;
+        timeline?.Mark(TurnStage.FirstRequestSent);
+        timeline?.MarkLatest(TurnStage.RequestSent);
+
+        StringBuilder text = new();
+        string? reportedModel = null;
+        string? stopReason = null;
+        long? inputTokens = null;
+        long? outputTokens = null;
+        bool firstEvent = true;
+
+        try
+        {
+            await foreach (BetaRawMessageStreamEvent streamEvent in client.Beta.Messages
+                .CreateStreaming(parameters, cancellationToken)
+                .WithCancellation(cancellationToken))
+            {
+                if (firstEvent)
+                {
+                    timeline?.MarkLatest(TurnStage.ResponseHeaders);
+                    timeline?.Mark(TurnStage.FirstByte);
+                    firstEvent = false;
+                }
+
+                if (streamEvent.TryPickStart(out BetaRawMessageStartEvent? start))
+                {
+                    reportedModel = start.Message.Model;
+                    inputTokens = start.Message.Usage.InputTokens;
+                }
+                else if (streamEvent.TryPickContentBlockDelta(out BetaRawContentBlockDeltaEvent? delta)
+                    && delta.Delta.TryPickText(out BetaTextDelta? textDelta))
+                {
+                    text.Append(textDelta.Text);
+                }
+                else if (streamEvent.TryPickDelta(out BetaRawMessageDeltaEvent? messageDelta))
+                {
+                    stopReason = messageDelta.Delta.StopReason?.Raw();
+                    outputTokens = messageDelta.Usage.OutputTokens;
+                    inputTokens = messageDelta.Usage.InputTokens ?? inputTokens;
+                }
+            }
+        }
+        catch (AnthropicApiException exception)
+        {
+            // The SDK has already retried what is retryable. What reaches here is the provider's
+            // own answer, so it is reported with its status and message, minus any credential.
+            throw new InvalidOperationException(DescribeApiError(exception, _clientApiKey));
+        }
+        catch (HttpRequestException exception)
+        {
+            throw new InvalidOperationException(
+                "Could not reach the Anthropic API. "
+                + GeminiApiErrorDiagnostics.FormatTransportError(exception, _clientApiKey));
+        }
+
+        timeline?.MarkLatest(TurnStage.LastByte);
+
+        return BuildResult(
+            text.ToString(),
+            stopReason,
+            reportedModel ?? model,
+            inputTokens,
+            outputTokens,
+            request.ImagePixelWidth,
+            request.ImagePixelHeight);
+    }
+
+    /// <summary>
+    /// Separated so the request shape can be asserted without a live endpoint.
+    /// </summary>
+    internal static MessageCreateParams BuildParameters(
+        string model,
+        string contextualPrompt,
+        VisionRequest request)
+    {
+        return new MessageCreateParams
+        {
+            Model = model,
+            MaxTokens = MaxOutputTokens,
+            // Medium is this model's own default, stated so it is a visible latency lever
+            // rather than an inherited one: lower effort answers sooner.
+            OutputConfig = new BetaOutputConfig { Effort = Effort.Medium },
+            Betas = [AnthropicBeta.ServerSideFallback2026_07_01],
+            Fallbacks = new Default(),
+            Messages =
+            [
+                new BetaUserMessageParam
+                {
+                    Content = new List<BetaContentBlockParam>
+                    {
+                        new BetaImageBlockParam
+                        {
+                            Source = new BetaBase64ImageSource
+                            {
+                                Data = Convert.ToBase64String(request.EncodedImage.Span),
+                                MediaType = MediaType.ImagePng
+                            }
+                        },
+                        new BetaTextBlockParam { Text = contextualPrompt }
+                    }
+                }
+            ]
+        };
+    }
+
+    /// <summary>
+    /// Turns the accumulated stream into a result. Separated so stop reasons and empty
+    /// responses can be tested without a transport.
+    /// </summary>
+    internal static VisionResult BuildResult(
+        string responseText,
+        string? stopReason,
+        string model,
+        long? inputTokens,
+        long? outputTokens,
+        int imageWidth,
+        int imageHeight)
+    {
+        if (stopReason == "refusal")
+        {
+            throw new InvalidOperationException(
+                "Claude declined to answer this request (stop reason: refusal).");
+        }
+
+        if (string.IsNullOrWhiteSpace(responseText))
+        {
+            throw new InvalidOperationException(
+                $"Claude returned no response text (stop reason: {stopReason ?? "none reported"}).");
+        }
+
+        VisionTargetPayload? payload = VisionTargetParser.TryParse(responseText, imageWidth, imageHeight);
+
+        int? input = ToInt(inputTokens);
+        int? output = ToInt(outputTokens);
+        VisionUsage? usage = input is null && output is null
+            ? null
+            : new VisionUsage(input + output, input, output);
+
+        return new VisionResult(
+            payload?.Answer ?? responseText.Trim(),
+            model,
+            usage,
+            Targets: payload?.Targets);
+    }
+
+    internal static string DescribeApiError(AnthropicApiException exception, string? apiKey)
+    {
+        // The SDK raises one exception type per failure (AnthropicUnauthorizedException,
+        // AnthropicRateLimitException, ...), so the type name is the status in words.
+        string kind = exception.GetType().Name;
+        string message = exception.Message;
+        if (!string.IsNullOrEmpty(apiKey))
+        {
+            message = message.Replace(apiKey, "[redacted]", StringComparison.Ordinal);
+        }
+
+        return $"The Anthropic API returned an error ({kind}): {message}";
+    }
+
+    internal static string ResolveModel()
+    {
+        string? configured = AppConfiguration.Resolve(
+            ModelEnvironmentVariable,
+            static settings => settings.ClaudeModel);
+        return string.IsNullOrWhiteSpace(configured) ? DefaultModel : configured.Trim();
+    }
+
+    private static int? ToInt(long? value) =>
+        value is null ? null : (int)Math.Min(value.Value, int.MaxValue);
+
+    private AnthropicClient GetClient()
+    {
+        // Locked for the same reason as the OpenAI provider: a hotkey and a tray click can
+        // both arrive here at once.
+        lock (_clientGate)
+        {
+            string? apiKey = _fixedApiKey ?? AppConfiguration.Resolve(
+                ApiKeyEnvironmentVariable,
+                static settings => settings.AnthropicApiKey);
+
+            if (string.IsNullOrWhiteSpace(apiKey))
+            {
+                throw new InvalidOperationException(
+                    "No Anthropic API key is configured. Open CursorAI settings to paste one, or "
+                    + $"set {ApiKeyEnvironmentVariable} before starting.");
+            }
+
+            // Rebuilt when the key changes, so a key corrected in settings applies to the next
+            // request rather than after a restart.
+            if (_client is not null && _clientApiKey == apiKey)
+            {
+                return _client;
+            }
+
+            HttpClient httpClient = _httpClient ?? (_ownedHttpClient ??= new HttpClient
+            {
+                Timeout = RequestTimeout
+            });
+
+            _client = new AnthropicClient
+            {
+                ApiKey = apiKey,
+                HttpClient = httpClient,
+                MaxRetries = 2
+            };
+            _clientApiKey = apiKey;
+            return _client;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_isDisposed)
+        {
+            return;
+        }
+
+        _isDisposed = true;
+        _ownedHttpClient?.Dispose();
+    }
+}

@@ -34,6 +34,17 @@ public class VisionProviderFactoryTests
         Assert.Contains("OpenAI", provider.Description);
     }
 
+    [Theory]
+    [InlineData("claude")]
+    [InlineData(" Claude ")]
+    public void Create_SelectsClaude(string name)
+    {
+        using IVisionProvider provider = VisionProviderFactory.Create(name);
+
+        Assert.IsType<ClaudeVisionProvider>(provider);
+        Assert.Contains("Claude", provider.Description);
+    }
+
     [Fact]
     public void Create_SelectsTheCompatibleProvider_GivenItsRequiredConfiguration()
     {
@@ -81,10 +92,11 @@ public class VisionProviderFactoryTests
         // Silently falling back would violate the project's no-automatic-fallback rule and
         // hide a typo as "it works but talks to the wrong vendor".
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
-            () => VisionProviderFactory.Create("claude"));
+            () => VisionProviderFactory.Create("mistral"));
 
         Assert.Contains("CURSORAI_VISION_PROVIDER", exception.Message);
-        Assert.Contains("claude", exception.Message);
+        Assert.Contains("mistral", exception.Message);
+        Assert.Contains("'claude'", exception.Message);
         Assert.Contains("'gemini'", exception.Message);
         Assert.Contains("'openai'", exception.Message);
         Assert.Contains("'compatible'", exception.Message);

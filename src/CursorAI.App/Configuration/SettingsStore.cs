@@ -75,7 +75,9 @@ public sealed class SettingsStore
                     stored.Provider,
                     stored.GeminiModel,
                     stored.ConsentVersion,
-                    stored.OpenAiModel);
+                    stored.OpenAiModel,
+                    Unprotect(stored.AnthropicApiKey),
+                    stored.ClaudeModel);
         }
         catch (Exception exception) when (exception is IOException
             or UnauthorizedAccessException
@@ -99,7 +101,9 @@ public sealed class SettingsStore
             Blank(settings.Provider),
             Blank(settings.GeminiModel),
             settings.ConsentVersion,
-            Blank(settings.OpenAiModel));
+            Blank(settings.OpenAiModel),
+            Protect(settings.AnthropicApiKey),
+            Blank(settings.ClaudeModel));
 
         // Written through a temporary file so an interrupted save cannot leave a half-written
         // settings file that then fails to parse.
@@ -154,5 +158,7 @@ public sealed class SettingsStore
         string? Provider,
         string? GeminiModel,
         int? ConsentVersion = null,
-        string? OpenAiModel = null);
+        string? OpenAiModel = null,
+        string? AnthropicApiKey = null,
+        string? ClaudeModel = null);
 }

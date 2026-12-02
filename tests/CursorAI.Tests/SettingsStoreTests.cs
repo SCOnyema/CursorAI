@@ -42,6 +42,31 @@ public class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void SaveThenLoad_RoundTripsTheAnthropicKeyAndClaudeModel()
+    {
+        UserSettings saved = new(
+            null, null, "claude", null, AnthropicApiKey: "anthropic-key-value", ClaudeModel: "claude-sonnet-5-5");
+
+        Store.Save(saved);
+        UserSettings loaded = Store.Load();
+
+        Assert.Equal(saved, loaded);
+        Assert.True(loaded.HasAnyCredential);
+    }
+
+    [Fact]
+    public void Save_DoesNotWriteTheAnthropicKeyAsPlaintext()
+    {
+        const string key = "sk-ant-a-very-recognisable-secret";
+        Store.Save(new UserSettings(AnthropicApiKey: key));
+
+        string onDisk = File.ReadAllText(Store.FilePath);
+
+        Assert.DoesNotContain(key, onDisk);
+        Assert.Contains("AnthropicApiKey", onDisk);
+    }
+
+    [Fact]
     public void Save_DoesNotWriteCredentialsAsPlaintext()
     {
         // The whole point of the DPAPI layer: a key must not be readable in the file.

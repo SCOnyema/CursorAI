@@ -21,8 +21,11 @@ public static class PrivacyConsent
     /// Current disclosure version. Increment when what leaves the machine changes, which
     /// invalidates previously stored agreement and asks again.
     /// </summary>
-    /// <remarks>2 added conversation history to what is sent.</remarks>
-    public const int CurrentVersion = 2;
+    /// <remarks>
+    /// 2 added conversation history to what is sent. 3 added Anthropic as a possible
+    /// recipient, whose API has no per-request retention flag.
+    /// </remarks>
+    public const int CurrentVersion = 3;
 
     public static bool IsAccepted(UserSettings settings)
     {
@@ -61,9 +64,14 @@ public static class PrivacyConsent
         + "  - anything at all unless you press a shortcut; there is no background or periodic "
         + "capture, and no screen recording"
         + Environment.NewLine + Environment.NewLine
-        + "Requests are marked as not-for-retention, but this is a statement about what "
-        + "CursorAI asks for, not a guarantee about the provider's own handling. Review your "
-        + "provider's data-use terms before sending anything sensitive."
+        + "It goes only to the provider you choose in settings: Google Gemini, OpenAI, "
+        + "Anthropic Claude, or an endpoint you configure yourself."
+        + Environment.NewLine + Environment.NewLine
+        + "Gemini and OpenAI requests are marked as not-for-retention. Anthropic's API has no "
+        + "such per-request setting, so Claude requests are kept under Anthropic's own API "
+        + "data-retention terms. Either way this describes what CursorAI asks for, not a "
+        + "guarantee about the provider's handling. Review your provider's data-use terms "
+        + "before sending anything sensitive."
         + Environment.NewLine + Environment.NewLine
         + "If you decline, CursorAI keeps working for local-only screenshots and nothing is "
         + "sent anywhere.";

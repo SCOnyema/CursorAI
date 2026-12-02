@@ -10,14 +10,16 @@ V0.1 Cursor Companion and V0.2 Controls & State are complete. V0.3.3 now include
 
 - `GeminiVisionProvider`, selected by default, using `gemini-3.8-flash` through the Gemini Interactions API
 - `OpenAIVisionProvider`, using `gpt-5.4-mini` through the Responses API
+- `ClaudeVisionProvider`, using `claude-opus-5-5` through the Anthropic Messages API (official Anthropic SDK)
 - `OpenAICompatibleVisionProvider`, reaching any endpoint that speaks the OpenAI chat-completions API
 
-There is no automatic fallback. The active provider is chosen at startup from `CURSORAI_VISION_PROVIDER`, or in the settings window (**Ctrl + Alt + K**), which offers `gemini` and `openai` along with their keys and models. A provider change applies the next time CursorAI starts; a changed key or model applies to the next request. `compatible` is configured through environment variables only:
+There is no automatic fallback between providers. The active provider is chosen at startup from `CURSORAI_VISION_PROVIDER`, or in the settings window (**Ctrl + Alt + K**), which offers `gemini`, `openai` and `claude` along with their keys and models. A provider change applies the next time CursorAI starts; a changed key or model applies to the next request. `compatible` is configured through environment variables only:
 
 | Value | Reaches | Credential |
 |---|---|---|
 | `gemini` (default) | Google Gemini Interactions API | `GEMINI_API_KEY` |
 | `openai` | OpenAI Responses API | `OPENAI_API_KEY` |
+| `claude` | Anthropic Messages API | `ANTHROPIC_API_KEY` (model: `CLAUDE_MODEL`) |
 | `compatible` | anything speaking the OpenAI chat-completions API | `CURSORAI_COMPATIBLE_API_KEY` (optional) |
 
 ```powershell
@@ -26,7 +28,9 @@ $env:OPENAI_API_KEY           = "<key>"
 $env:OPENAI_MODEL             = "gpt-5.4-mini"   # optional; this is the default
 ```
 
-Like Gemini, OpenAI requests are sent with storage turned off (`store=false`), so the response is not kept for later retrieval. The request timeout is 120 seconds on every provider.
+Like Gemini, OpenAI requests are sent with storage turned off (`store=false`), so the response is not kept for later retrieval. Anthropic's API has no per-request retention setting, so Claude requests fall under Anthropic's API data-retention terms; the privacy disclosure says so. The request timeout is 120 seconds on every provider.
+
+Claude responses are streamed, so first and last byte are measured like the other hand-rolled paths. Requests opt into Anthropic's server-side refusal fallbacks: if a safety classifier declines, Anthropic answers with a fallback model inside the same call instead of returning nothing. `CLAUDE_MODEL` (or the settings window) switches model, for example `claude-sonnet-5-5` or `claude-haiku-5-5` for faster, cheaper answers.
 
 ### Other providers through the compatible endpoint
 

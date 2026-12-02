@@ -40,10 +40,15 @@ public partial class SettingsWindow : Window
         OpenAiKeyBox.Password = settings.OpenAiApiKey ?? string.Empty;
         ModelBox.Text = settings.GeminiModel ?? string.Empty;
         OpenAiModelBox.Text = settings.OpenAiModel ?? string.Empty;
+        AnthropicKeyBox.Password = settings.AnthropicApiKey ?? string.Empty;
+        ClaudeModelBox.Text = settings.ClaudeModel ?? string.Empty;
 
         string provider = settings.Provider ?? VisionProviderFactory.DefaultProviderName;
-        ProviderBox.SelectedIndex =
-            provider.Equals("openai", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        ProviderBox.SelectedItem = ProviderBox.Items
+            .OfType<ComboBoxItem>()
+            .FirstOrDefault(item => provider.Equals(
+                item.Content?.ToString(), StringComparison.OrdinalIgnoreCase))
+            ?? ProviderBox.Items[0];
 
         WarnAboutEnvironmentOverrides();
     }
@@ -61,6 +66,8 @@ public partial class SettingsWindow : Window
             ("CURSORAI_VISION_PROVIDER", "Provider"),
             ("GEMINI_MODEL", "Gemini model"),
             ("OPENAI_MODEL", "OpenAI model"),
+            ("ANTHROPIC_API_KEY", "Anthropic key"),
+            ("CLAUDE_MODEL", "Claude model"),
         ];
 
         string[] overridden =
@@ -107,7 +114,9 @@ public partial class SettingsWindow : Window
             OpenAiKeyBox.Password,
             provider,
             ModelBox.Text,
-            OpenAiModelBox.Text);
+            OpenAiModelBox.Text,
+            AnthropicKeyBox.Password,
+            ClaudeModelBox.Text);
 
         try
         {
@@ -149,14 +158,18 @@ public partial class SettingsWindow : Window
         string? openAiKey,
         string provider,
         string? geminiModel,
-        string? openAiModel) =>
+        string? openAiModel,
+        string? anthropicKey = null,
+        string? claudeModel = null) =>
         current with
         {
             GeminiApiKey = Blank(geminiKey),
             OpenAiApiKey = Blank(openAiKey),
             Provider = provider,
             GeminiModel = Blank(geminiModel),
-            OpenAiModel = Blank(openAiModel)
+            OpenAiModel = Blank(openAiModel),
+            AnthropicApiKey = Blank(anthropicKey),
+            ClaudeModel = Blank(claudeModel)
         };
 
     private static string? Blank(string? value) =>

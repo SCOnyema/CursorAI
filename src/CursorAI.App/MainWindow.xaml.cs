@@ -606,7 +606,8 @@ public partial class MainWindow : Window
     private void PromptForCredentialsIfMissing()
     {
         bool hasEnvironmentKey = AppConfiguration.IsOverriddenByEnvironment("GEMINI_API_KEY")
-            || AppConfiguration.IsOverriddenByEnvironment("OPENAI_API_KEY");
+            || AppConfiguration.IsOverriddenByEnvironment("OPENAI_API_KEY")
+            || AppConfiguration.IsOverriddenByEnvironment("ANTHROPIC_API_KEY");
 
         if (hasEnvironmentKey || AppConfiguration.Settings.HasAnyCredential)
         {
