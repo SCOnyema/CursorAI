@@ -18,6 +18,21 @@ public interface IVisionProvider : IDisposable
     Task<VisionResult> AnalyzeAsync(VisionRequest request, CancellationToken cancellationToken);
 
     /// <summary>
+    /// As <see cref="AnalyzeAsync(VisionRequest, CancellationToken)"/>, also passing each piece
+    /// of reply text to <paramref name="onTextDelta"/> as it arrives. The pieces are the raw
+    /// reply, guidance block included; the final result is still the parsed answer.
+    /// </summary>
+    /// <remarks>
+    /// Default: no streaming, so no pieces - callers must cope with receiving none and use the
+    /// final result instead. Providers override this once streaming has been verified against
+    /// a live endpoint.
+    /// </remarks>
+    Task<VisionResult> AnalyzeAsync(
+        VisionRequest request,
+        Action<string>? onTextDelta,
+        CancellationToken cancellationToken) => AnalyzeAsync(request, cancellationToken);
+
+    /// <summary>
     /// Pays one-off local setup costs (loading an SDK, building a client) ahead of the first
     /// question, on a background thread. Must not touch the network: nothing leaves the
     /// machine until the user asks. Default: nothing to warm.

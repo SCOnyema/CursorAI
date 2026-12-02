@@ -34,6 +34,12 @@ internal static class VisionTargetParser
             return null;
         }
 
+        int marker = responseText.IndexOf(GuidanceBlock.Marker, StringComparison.Ordinal);
+        if (marker >= 0)
+        {
+            return ParseMarkedReply(responseText, marker, imageWidth, imageHeight);
+        }
+
         // Models wrap JSON in prose or a code fence despite instructions, so work from the
         // outermost braces rather than requiring the whole reply to be JSON.
         int start = responseText.IndexOf('{');
@@ -77,6 +83,61 @@ internal static class VisionTargetParser
             // Prose that merely contains braces. The caller falls back to the raw text.
             return null;
         }
+    }
+
+    /// <summary>
+    /// Answer-first format: prose, the marker, then a JSON array of targets. The answer always
+    /// survives: a malformed block costs only the highlight, and says so in the log.
+    /// </summary>
+    private static VisionTargetPayload ParseMarkedReply(
+        string responseText,
+        int marker,
+        int imageWidth,
+        int imageHeight)
+    {
+        string answer = responseText[..marker].Trim();
+        string block = responseText[(marker + GuidanceBlock.Marker.Length)..].Trim();
+
+        // Tolerate a code fence around the block, which models add despite instructions.
+        int open = block.IndexOfAny(['[', '{']);
+        int close = block.LastIndexOfAny([']', '}']);
+        List<VisionTarget> parsed = [];
+
+        if (open < 0 || close <= open)
+        {
+            Console.Error.WriteLine("Warning: the guidance block was empty or unreadable; no highlight shown.");
+            return new VisionTargetPayload(answer, parsed);
+        }
+
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(block[open..(close + 1)]);
+            JsonElement root = document.RootElement;
+            JsonElement targets = root.ValueKind == JsonValueKind.Object
+                && root.TryGetProperty("targets", out JsonElement inner)
+                    ? inner
+                    : root;
+
+            if (targets.ValueKind != JsonValueKind.Array)
+            {
+                Console.Error.WriteLine("Warning: the guidance block was not a list of targets; no highlight shown.");
+                return new VisionTargetPayload(answer, parsed);
+            }
+
+            foreach (JsonElement target in targets.EnumerateArray())
+            {
+                if (TryReadTarget(target, imageWidth, imageHeight) is { } visionTarget)
+                {
+                    parsed.Add(visionTarget);
+                }
+            }
+        }
+        catch (JsonException exception)
+        {
+            Console.Error.WriteLine($"Warning: the guidance block was malformed ({exception.Message}); no highlight shown.");
+        }
+
+        return new VisionTargetPayload(answer, parsed);
     }
 
     private static VisionTarget? TryReadTarget(JsonElement target, int imageWidth, int imageHeight)

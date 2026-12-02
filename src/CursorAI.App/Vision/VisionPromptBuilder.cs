@@ -91,17 +91,25 @@ internal static class VisionPromptBuilder
     /// centres within 2 pixels. The model is calibrated on that convention, so ask for it and
     /// let the provider convert.
     /// </remarks>
-    private const string TargetInstructions = """
+    /// <remarks>
+    /// Answer first, then a marker, then the boxes (changed 2026-12-02 from one JSON object):
+    /// answer-first lets the reply be spoken while it is still arriving. The box convention is
+    /// unchanged, but box accuracy has not been re-measured since the layout changed.
+    /// </remarks>
+    private const string TargetInstructions = $$"""
 
 
-            Reply with ONLY a JSON object, no prose outside it and no code fence:
-            {"answer":"<your answer, following the guidance above>","targets":[{"label":"<visible text>","box_2d":[ymin,xmin,ymax,xmax]}]}
+            Write your answer first, as plain text, following the guidance above. Then, on a new
+            line, write exactly {{GuidanceBlock.Marker}} and after it a JSON array of the controls
+            your answer refers to, with nothing after the array:
+            [{"label":"<visible text>","box_2d":[ymin,xmin,ymax,xmax]}]
             Every box_2d is normalised to 0-1000 over the image height and width, in that order.
+            Never mention the marker or the coordinates in your answer.
 
             A target must be something the user could act on: a button, menu item, tab, link,
             checkbox, text field or similar control. Box the control itself, not a caption
             beside it. Do not return headings, paragraphs, labels or other passages of text,
             and never return a target larger than roughly a quarter of the screen. If the
-            answer refers to no actionable control, return an empty targets array.
+            answer refers to no actionable control, write the marker followed by [].
             """;
 }

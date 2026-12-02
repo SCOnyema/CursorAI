@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -250,23 +251,10 @@ public partial class MainWindow : Window
             timeline.Mark(TurnStage.CaptureDone);
 
             Console.WriteLine("Vision analysis started.");
-            VisionResult result = await _visionService.AnalyzeAsync(
-                ExplainScreenQuestion,
-                frame,
-                requestTargets: true,
-                cancellationSource.Token);
-            RecordResult(timeline, result);
-
-            if (!_isShuttingDown)
+            if (await AskAndRespondAsync(
+                    activity, ExplainScreenQuestion, frame, timeline, "Vision analysis", elapsed,
+                    cancellationSource.Token) is not null)
             {
-                Console.WriteLine($"Vision analysis completed in {elapsed.Elapsed.TotalSeconds:F1} seconds.");
-                Console.WriteLine(DescribeResult(result));
-                Console.WriteLine("Vision response: (shown in the terminal only, never logged)");
-                FileLog.WriteConsoleOnly(result.ResponseText);
-                _responsePanel.ShowAnswer(result.ResponseText, DescribeResult(result));
-                ShowGuidance(activity, frame, result);
-                timeline.Mark(TurnStage.GuidanceShown);
-                await SpeakResponseAsync(activity, result, cancellationSource.Token);
                 outcome = "completed";
             }
         }
@@ -741,26 +729,13 @@ public partial class MainWindow : Window
             CapturedFrame frame = _screenCaptureService.CaptureMonitorContainingCursor();
             timeline.Mark(TurnStage.CaptureDone);
 
-            VisionResult result = await _visionService.AnalyzeAsync(
-                question,
-                frame,
-                requestTargets: true,
-                cancellationSource.Token);
-            RecordResult(timeline, result);
-
-            if (_isShuttingDown)
+            if (await AskAndRespondAsync(
+                    activity, question, frame, timeline, "Typed question", elapsed,
+                    cancellationSource.Token) is null)
             {
                 return;
             }
 
-            Console.WriteLine($"Typed question completed in {elapsed.Elapsed.TotalSeconds:F1} seconds.");
-            Console.WriteLine(DescribeResult(result));
-            Console.WriteLine("Vision response: (shown in the terminal only, never logged)");
-            FileLog.WriteConsoleOnly(result.ResponseText);
-            _responsePanel.ShowAnswer(result.ResponseText, DescribeResult(result));
-            ShowGuidance(activity, frame, result);
-            timeline.Mark(TurnStage.GuidanceShown);
-            await SpeakResponseAsync(activity, result, cancellationSource.Token);
             outcome = "completed";
         }
         catch (OperationCanceledException)
@@ -1004,28 +979,13 @@ public partial class MainWindow : Window
             timeline.Mark(TurnStage.CaptureDone);
             activity.SetState(BuddyState.Thinking);
 
-            VisionResult result = await _visionService.AnalyzeAsync(
-                question,
-                frame,
-                requestTargets: true,
-                cancellationSource.Token);
-            RecordResult(timeline, result);
-
-            if (_isShuttingDown)
+            if (await AskAndRespondAsync(
+                    activity, question, frame, timeline, "Voice turn", elapsed,
+                    cancellationSource.Token) is null)
             {
                 return;
             }
 
-            Console.WriteLine($"Voice turn completed in {elapsed.Elapsed.TotalSeconds:F1} seconds.");
-            Console.WriteLine(DescribeResult(result));
-            Console.WriteLine("Vision response: (shown in the terminal only, never logged)");
-            FileLog.WriteConsoleOnly(result.ResponseText);
-            _responsePanel.ShowAnswer(result.ResponseText, DescribeResult(result));
-
-            // Guidance first, so the highlight is on screen while the answer is read out.
-            ShowGuidance(activity, frame, result);
-            timeline.Mark(TurnStage.GuidanceShown);
-            await SpeakResponseAsync(activity, result, cancellationSource.Token);
             outcome = "completed";
         }
         catch (OperationCanceledException)
@@ -1078,6 +1038,124 @@ public partial class MainWindow : Window
         timeline.Set("targets", result.Targets?.Count ?? 0);
         timeline.Set("follow_up_turns", result.FollowUpTurns);
         timeline.Set("response_chars", result.ResponseText.Length);
+    }
+
+    /// <summary>
+    /// Asks the question, then shows and speaks the answer. With a provider that streams, the
+    /// answer appears in the panel and is spoken sentence by sentence while it is still
+    /// arriving; highlights are drawn once the guidance block at the end has arrived. With one
+    /// that does not, the whole answer is spoken once it is in.
+    /// </summary>
+    /// <returns>The result, or null when CursorAI is shutting down.</returns>
+    private async Task<VisionResult?> AskAndRespondAsync(
+        IBuddyActivity activity,
+        string question,
+        CapturedFrame frame,
+        TurnTimeline timeline,
+        string what,
+        Stopwatch elapsed,
+        CancellationToken cancellationToken)
+    {
+        StreamingSpeech? speech = CreateStreamingSpeech(activity, cancellationToken);
+        SpeakableTextFilter filter = new();
+        StringBuilder shown = new();
+
+        void OnTextDelta(string delta)
+        {
+            string visible = filter.Append(delta);
+            if (visible.Length == 0)
+            {
+                return;
+            }
+
+            // Invoke rather than BeginInvoke, so the panel and the buddy's state change in the
+            // order the text arrived. Runs inline when already on the UI thread, as it is here.
+            Dispatcher.Invoke(() =>
+            {
+                shown.Append(visible);
+                if (!_isShuttingDown)
+                {
+                    _responsePanel.ShowPartialAnswer(shown.ToString());
+                }
+            });
+            speech?.Add(visible);
+        }
+
+        VisionResult result;
+        try
+        {
+            result = await _visionService.AnalyzeAsync(
+                question,
+                frame,
+                requestTargets: true,
+                cancellationToken,
+                OnTextDelta);
+        }
+        catch
+        {
+            // Stops what is being said and drops the rest; nothing is said twice.
+            if (speech is not null)
+            {
+                await speech.StopAsync();
+            }
+
+            throw;
+        }
+
+        RecordResult(timeline, result);
+
+        if (_isShuttingDown)
+        {
+            if (speech is not null)
+            {
+                await speech.StopAsync();
+            }
+
+            return null;
+        }
+
+        Console.WriteLine($"{what} completed in {elapsed.Elapsed.TotalSeconds:F1} seconds.");
+        Console.WriteLine(DescribeResult(result));
+        Console.WriteLine("Vision response: (shown in the terminal only, never logged)");
+        FileLog.WriteConsoleOnly(result.ResponseText);
+        _responsePanel.ShowAnswer(result.ResponseText, DescribeResult(result));
+
+        ShowGuidance(activity, frame, result);
+        timeline.Mark(TurnStage.GuidanceShown);
+
+        if (speech is null)
+        {
+            await SpeakResponseAsync(activity, result, cancellationToken);
+            return result;
+        }
+
+        // Nothing streamed (a provider that does not stream yet, or the older all-JSON reply):
+        // speak the parsed answer, still sentence by sentence.
+        speech.Add(filter.HasEmitted ? filter.Flush() : result.ResponseText);
+        speech.Complete();
+        await speech.Completion;
+        return result;
+    }
+
+    /// <summary>
+    /// Streaming speech for one answer, or null to speak the whole answer at the end instead:
+    /// when there is no synthesiser, or CURSORAI_STREAMING_SPEECH is "off".
+    /// </summary>
+    private StreamingSpeech? CreateStreamingSpeech(IBuddyActivity activity, CancellationToken cancellationToken)
+    {
+        if (_speechServices.Synthesizer is not { } synthesizer
+            || string.Equals(
+                Environment.GetEnvironmentVariable("CURSORAI_STREAMING_SPEECH"),
+                "off",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return new StreamingSpeech(
+            synthesizer,
+            cancellationToken,
+            onFirstSentence: () => Dispatcher.Invoke(() => activity.SetState(BuddyState.Responding)));
     }
 
     /// <summary>

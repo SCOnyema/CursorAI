@@ -77,6 +77,22 @@ public partial class ResponsePanelWindow : Window
     }
 
     /// <summary>
+    /// Shows an answer that is still arriving. Metadata is hidden until the answer is complete,
+    /// when <see cref="ShowAnswer"/> replaces this.
+    /// </summary>
+    public void ShowPartialAnswer(string answerSoFar)
+    {
+        BodyText.Foreground = Brushes.White;
+        BodyText.Text = answerSoFar.Trim();
+        MetadataText.Visibility = Visibility.Collapsed;
+        if (!IsVisible)
+        {
+            BodyScroller.ScrollToTop();
+            ShowNearCursor(activate: false);
+        }
+    }
+
+    /// <summary>
     /// Shows a failure. Routed here as well as to the console, because a failure the user
     /// cannot see is the state this whole panel exists to end.
     /// </summary>

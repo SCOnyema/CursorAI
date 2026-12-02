@@ -67,8 +67,13 @@ public sealed class ClaudeVisionProvider : IVisionProvider
 
     private string CurrentModel => _fixedModel ?? ResolveModel();
 
+    public Task<VisionResult> AnalyzeAsync(
+        VisionRequest request,
+        CancellationToken cancellationToken) => AnalyzeAsync(request, null, cancellationToken);
+
     public async Task<VisionResult> AnalyzeAsync(
         VisionRequest request,
+        Action<string>? onTextDelta,
         CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
@@ -112,6 +117,7 @@ public sealed class ClaudeVisionProvider : IVisionProvider
                     && delta.Delta.TryPickText(out BetaTextDelta? textDelta))
                 {
                     text.Append(textDelta.Text);
+                    onTextDelta?.Invoke(textDelta.Text);
                 }
                 else if (streamEvent.TryPickDelta(out BetaRawMessageDeltaEvent? messageDelta))
                 {

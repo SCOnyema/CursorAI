@@ -49,6 +49,19 @@ public class ClaudeVisionProviderTests
     }
 
     [Fact]
+    public async Task AnalyzeAsync_PassesEachPieceOfTextOnAsItArrives()
+    {
+        StubHandler handler = new(HttpStatusCode.OK, Stream("end_turn", "A tool", "bar with ", "Save."));
+        using ClaudeVisionProvider provider = Create(handler);
+        List<string> pieces = [];
+
+        VisionResult result = await provider.AnalyzeAsync(Request(), pieces.Add, CancellationToken.None);
+
+        Assert.Equal(["A tool", "bar with ", "Save."], pieces);
+        Assert.Equal("A toolbar with Save.", result.ResponseText);
+    }
+
+    [Fact]
     public async Task AnalyzeAsync_SendsTheScreenshotPromptAndKeyToTheMessagesEndpoint()
     {
         StubHandler handler = new(HttpStatusCode.OK, Stream("end_turn", "Fine."));

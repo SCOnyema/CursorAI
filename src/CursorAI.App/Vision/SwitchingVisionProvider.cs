@@ -86,14 +86,19 @@ internal sealed class SwitchingVisionProvider : IVisionProvider
         current.WarmUp();
     }
 
+    public Task<VisionResult> AnalyzeAsync(
+        VisionRequest request,
+        CancellationToken cancellationToken) => AnalyzeAsync(request, null, cancellationToken);
+
     public async Task<VisionResult> AnalyzeAsync(
         VisionRequest request,
+        Action<string>? onTextDelta,
         CancellationToken cancellationToken)
     {
         IVisionProvider provider = Acquire();
         try
         {
-            return await provider.AnalyzeAsync(request, cancellationToken);
+            return await provider.AnalyzeAsync(request, onTextDelta, cancellationToken);
         }
         finally
         {

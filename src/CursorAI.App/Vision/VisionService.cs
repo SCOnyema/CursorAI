@@ -34,7 +34,8 @@ public sealed class VisionService
         string userPrompt,
         CapturedFrame frame,
         bool requestTargets = false,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action<string>? onTextDelta = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userPrompt);
         ArgumentNullException.ThrowIfNull(frame);
@@ -60,7 +61,13 @@ public sealed class VisionService
         // Latency is measured here, not in a provider, so it means the same thing for all of
         // them: everything the user waits through after the frame is captured.
         long startedAt = Stopwatch.GetTimestamp();
-        VisionResult result = await _provider.AnalyzeAsync(request, cancellationToken);
+        VisionResult result = await _provider.AnalyzeAsync(request, onTextDelta, cancellationToken);
+
+        if (requestTargets && result.Targets is null)
+        {
+            // The answer is still used; only the highlight is lost.
+            Console.Error.WriteLine("Warning: the reply carried no guidance block; no highlight shown.");
+        }
 
         // Recorded only once an answer exists: a failed or cancelled question has no answer
         // for a follow-up to refer to.

@@ -56,7 +56,7 @@ internal sealed class PiperSpeechSynthesizer : ISpeechSynthesizer
     private BufferedWaveProvider? _bufferedAudio;
     private WaveOut? _output;
     private DateTime _lastChunkUtc;
-    private long _chunksThisUtterance;
+    private long _chunksSinceWrite;
     private long _firstChunkTimestamp;
     private bool _isDisposed;
 
@@ -88,6 +88,95 @@ internal sealed class PiperSpeechSynthesizer : ISpeechSynthesizer
             return;
         }
 
+        (Process piper, BufferedWaveProvider buffered, WaveOut output) = PrepareUtterance();
+        string single = SingleLine(text);
+
+        TurnTimeline? timeline = TurnTimeline.Current;
+        timeline?.Set("spoken_chars", single.Length);
+
+        output.Play();
+        await WriteUtteranceAsync(piper, single, cancellationToken);
+        timeline?.Mark(TurnStage.SpeakRequested);
+
+        try
+        {
+            await WaitForSynthesisAsync(cancellationToken);
+            RecordFirstAudio(timeline);
+            await WaitForPlaybackAsync(buffered, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            RecordFirstAudio(timeline);
+            Cancel();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Overlaps synthesis with playback: each utterance is handed to Piper as soon as it
+    /// arrives, while earlier ones are still playing, so consecutive sentences run together
+    /// with no gap. Completes once the last utterance has been synthesised and played.
+    /// </summary>
+    public async Task SpeakStreamAsync(
+        IAsyncEnumerable<string> utterances,
+        CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+
+        TurnTimeline? timeline = TurnTimeline.Current;
+        Process? piper = null;
+        BufferedWaveProvider? buffered = null;
+        int spokenCharacters = 0;
+
+        try
+        {
+            await foreach (string utterance in utterances.WithCancellation(cancellationToken))
+            {
+                string single = SingleLine(utterance);
+                if (single.Length == 0)
+                {
+                    continue;
+                }
+
+                if (piper is null)
+                {
+                    (piper, buffered, WaveOut output) = PrepareUtterance();
+                    output.Play();
+                    await WriteUtteranceAsync(piper, single, cancellationToken);
+                    timeline?.Mark(TurnStage.SpeakRequested);
+                }
+                else
+                {
+                    await WriteUtteranceAsync(piper, single, cancellationToken);
+                }
+
+                spokenCharacters += single.Length;
+            }
+
+            timeline?.Set("spoken_chars", spokenCharacters);
+            if (piper is null)
+            {
+                return;
+            }
+
+            await WaitForSynthesisAsync(cancellationToken);
+            RecordFirstAudio(timeline);
+            await WaitForPlaybackAsync(buffered!, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            RecordFirstAudio(timeline);
+            Cancel();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Starts Piper if needed and readies the buffer for a new answer: anything left from a
+    /// previous one is discarded.
+    /// </summary>
+    private (Process Piper, BufferedWaveProvider Buffered, WaveOut Output) PrepareUtterance()
+    {
         Process piper;
         BufferedWaveProvider buffered;
         WaveOut output;
@@ -114,38 +203,39 @@ internal sealed class PiperSpeechSynthesizer : ISpeechSynthesizer
             output = _output;
         }
 
-        // Newlines delimit utterances on stdin, so an answer containing them would be read as
-        // several separate requests.
-        string single = text.Replace('\r', ' ').Replace('\n', ' ').Trim();
-
         lock (_gate)
         {
             buffered.ClearBuffer();
             _lastChunkUtc = DateTime.UtcNow;
-            _chunksThisUtterance = 0;
+            _chunksSinceWrite = 0;
             _firstChunkTimestamp = 0;
         }
 
-        TurnTimeline? timeline = TurnTimeline.Current;
-        timeline?.Set("spoken_chars", single.Length);
+        return (piper, buffered, output);
+    }
 
-        output.Play();
+    /// <summary>
+    /// Newlines delimit utterances on Piper's stdin, so text containing them would be read as
+    /// several separate requests.
+    /// </summary>
+    private static string SingleLine(string text) =>
+        text.Replace('\r', ' ').Replace('\n', ' ').Trim();
+
+    /// <summary>
+    /// Sends one utterance. The idle rule that decides when synthesis has finished counts
+    /// from here, so audio still arriving for an earlier sentence cannot end the wait before
+    /// this one has started.
+    /// </summary>
+    private async Task WriteUtteranceAsync(Process piper, string single, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _chunksSinceWrite = 0;
+            _lastChunkUtc = DateTime.UtcNow;
+        }
+
         await piper.StandardInput.WriteLineAsync(single.AsMemory(), cancellationToken);
         await piper.StandardInput.FlushAsync(cancellationToken);
-        timeline?.Mark(TurnStage.SpeakRequested);
-
-        try
-        {
-            await WaitForSynthesisAsync(cancellationToken);
-            RecordFirstAudio(timeline);
-            await WaitForPlaybackAsync(buffered, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            RecordFirstAudio(timeline);
-            Cancel();
-            throw;
-        }
     }
 
     /// <summary>
@@ -185,7 +275,7 @@ internal sealed class PiperSpeechSynthesizer : ISpeechSynthesizer
 
             lock (_gate)
             {
-                if (_chunksThisUtterance == 0)
+                if (_chunksSinceWrite == 0)
                 {
                     if (waiting.Elapsed >= FirstAudioTimeout)
                     {
@@ -291,7 +381,8 @@ internal sealed class PiperSpeechSynthesizer : ISpeechSynthesizer
                 lock (_gate)
                 {
                     _lastChunkUtc = DateTime.UtcNow;
-                    if (_chunksThisUtterance++ == 0)
+                    _chunksSinceWrite++;
+                    if (_firstChunkTimestamp == 0)
                     {
                         _firstChunkTimestamp = Stopwatch.GetTimestamp();
                     }

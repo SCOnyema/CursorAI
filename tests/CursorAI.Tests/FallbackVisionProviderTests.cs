@@ -55,6 +55,38 @@ public class FallbackVisionProviderTests
     }
 
     [Fact]
+    public async Task OnceTextHasBeenPassedOn_ABackupNeverStartsTheAnswerAgain()
+    {
+        // The first sentence may already have been spoken; a backup would repeat it.
+        FakeProvider claude = new("claude")
+        {
+            PartialText = "Click Export. ",
+            Failure = new VisionProviderUnavailableException("connection dropped")
+        };
+        FakeProvider openai = new("openai");
+        using FallbackVisionProvider provider = Chain(claude, openai);
+        List<string> passedOn = [];
+
+        await Assert.ThrowsAsync<VisionProviderUnavailableException>(
+            () => provider.AnalyzeAsync(Request(), passedOn.Add, CancellationToken.None));
+
+        Assert.Equal(["Click Export. "], passedOn);
+        Assert.Equal(0, openai.Calls);
+    }
+
+    [Fact]
+    public async Task BeforeAnyTextIsPassedOn_AStreamingCallerStillGetsABackup()
+    {
+        FakeProvider claude = new("claude") { Failure = new VisionProviderUnavailableException("overloaded") };
+        FakeProvider openai = new("openai");
+        using FallbackVisionProvider provider = Chain(claude, openai);
+
+        VisionResult result = await provider.AnalyzeAsync(Request(), _ => { }, CancellationToken.None);
+
+        Assert.Equal("openai", result.AnsweredBy);
+    }
+
+    [Fact]
     public async Task AnOrdinaryFailure_IsNotSentToABackup()
     {
         // A bad key, a bad request or a refusal would not be fixed by another vendor, so the
@@ -210,6 +242,22 @@ public class FallbackVisionProviderTests
         internal bool IsDisposed { get; private set; }
 
         public string Description => $"fake {Name}";
+
+        /// <summary>Text passed on before <see cref="Failure"/> is thrown, as a stream would.</summary>
+        internal string? PartialText { get; init; }
+
+        public Task<VisionResult> AnalyzeAsync(
+            VisionRequest request,
+            Action<string>? onTextDelta,
+            CancellationToken cancellationToken)
+        {
+            if (PartialText is not null)
+            {
+                onTextDelta?.Invoke(PartialText);
+            }
+
+            return AnalyzeAsync(request, cancellationToken);
+        }
 
         public Task<VisionResult> AnalyzeAsync(VisionRequest request, CancellationToken cancellationToken)
         {

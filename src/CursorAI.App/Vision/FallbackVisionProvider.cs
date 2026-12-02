@@ -33,10 +33,29 @@ internal sealed class FallbackVisionProvider : IVisionProvider
     /// <summary>Warms only the chosen provider; backups are the rare path.</summary>
     public void WarmUp() => _chain[0].Provider.WarmUp();
 
+    public Task<VisionResult> AnalyzeAsync(
+        VisionRequest request,
+        CancellationToken cancellationToken) => AnalyzeAsync(request, null, cancellationToken);
+
+    /// <remarks>
+    /// Moves on only while nothing has been passed on yet. Once any text has gone to the
+    /// caller - and may already have been spoken - a failure is reported as it is: a backup
+    /// would start the answer again, and nothing already said is ever repeated.
+    /// </remarks>
     public async Task<VisionResult> AnalyzeAsync(
         VisionRequest request,
+        Action<string>? onTextDelta,
         CancellationToken cancellationToken)
     {
+        bool anyTextPassedOn = false;
+        Action<string>? forward = onTextDelta is null
+            ? null
+            : delta =>
+            {
+                anyTextPassedOn = true;
+                onTextDelta(delta);
+            };
+
         List<string> skipped = [];
         VisionProviderUnavailableException? last = null;
 
@@ -45,7 +64,7 @@ internal sealed class FallbackVisionProvider : IVisionProvider
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                VisionResult result = await provider.AnalyzeAsync(request, cancellationToken);
+                VisionResult result = await provider.AnalyzeAsync(request, forward, cancellationToken);
                 if (skipped.Count == 0)
                 {
                     return result with { AnsweredBy = name };
@@ -58,7 +77,7 @@ internal sealed class FallbackVisionProvider : IVisionProvider
                     FallbackNote = $"{string.Join(" and ", skipped)} unavailable"
                 };
             }
-            catch (VisionProviderUnavailableException exception)
+            catch (VisionProviderUnavailableException exception) when (!anyTextPassedOn)
             {
                 Console.Error.WriteLine($"{name} unavailable, trying the next provider: {exception.Message}");
                 skipped.Add(name);
