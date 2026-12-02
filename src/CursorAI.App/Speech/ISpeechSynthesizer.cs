@@ -12,4 +12,12 @@ public interface ISpeechSynthesizer : IDisposable
 
     /// <summary>Stops playback immediately. Safe to call when nothing is speaking.</summary>
     void Cancel();
+
+    /// <summary>
+    /// Loads whatever the first utterance would otherwise wait for, on a background thread.
+    /// Default: nothing to load.
+    /// </summary>
+    void WarmUp()
+    {
+    }
 }

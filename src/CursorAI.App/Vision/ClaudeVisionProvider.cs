@@ -157,6 +157,38 @@ public sealed class ClaudeVisionProvider : IVisionProvider
     }
 
     /// <summary>
+    /// Measured 2026-12-02: the first Claude request after launch spent about 1.4 s before
+    /// sending, loading the SDK and building its client and request types; later requests spent
+    /// 60 ms. This does that work at startup instead, with a one-byte image and no network.
+    /// </summary>
+    public void WarmUp()
+    {
+        try
+        {
+            GetClient();
+        }
+        catch (InvalidOperationException)
+        {
+            // No key yet. The request types still warm below; the client is built on first use.
+        }
+
+        VisionRequest probe = new(
+            "warm-up",
+            new byte[] { 0 },
+            1,
+            1,
+            DateTimeOffset.UnixEpoch,
+            new CursorAI.App.Capture.CapturedMonitorInfo(
+                new CursorAI.App.Capture.PhysicalScreenBounds(0, 0, 1, 1),
+                new CursorAI.App.Capture.PhysicalScreenBounds(0, 0, 1, 1),
+                true),
+            new CursorAI.App.Capture.PhysicalScreenPoint(0, 0),
+            new CursorAI.App.Capture.PhysicalScreenPoint(0, 0),
+            new CursorAI.App.Capture.ForegroundWindowInfo(0, "warm-up", "warm-up"));
+        _ = BuildParameters(CurrentModel, VisionPromptBuilder.Build(probe), probe).ToString();
+    }
+
+    /// <summary>
     /// Separated so the request shape can be asserted without a live endpoint.
     /// </summary>
     internal static MessageCreateParams BuildParameters(

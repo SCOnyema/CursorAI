@@ -46,6 +46,12 @@ internal sealed class PiperSpeechSynthesizer : ISpeechSynthesizer
     private readonly int _sampleRate;
     private readonly object _gate = new();
 
+    /// <summary>
+    /// Serialises starting and stopping the process, which now happens from a background
+    /// warm-up as well as from a turn.
+    /// </summary>
+    private readonly object _processGate = new();
+
     private Process? _piper;
     private BufferedWaveProvider? _bufferedAudio;
     private WaveOut? _output;
@@ -82,11 +88,31 @@ internal sealed class PiperSpeechSynthesizer : ISpeechSynthesizer
             return;
         }
 
-        EnsureStarted();
+        Process piper;
+        BufferedWaveProvider buffered;
+        WaveOut output;
+        lock (_processGate)
+        {
+            if (EnsureStarted())
+            {
+                // This turn pays the model load, e.g. when no warm-up had finished yet.
+                TurnTimeline.Current?.Set("piper_cold_start", true);
+            }
 
-        Process piper = _piper
-            ?? throw new InvalidOperationException("Piper is not running.");
-        BufferedWaveProvider buffered = _bufferedAudio!;
+            piper = _piper ?? throw new InvalidOperationException("Piper is not running.");
+            buffered = _bufferedAudio!;
+
+            // Created here, on the speaking thread, never by the background warm-up: WaveOut
+            // chooses its callback mechanism from the creating thread, and playback has only
+            // ever been verified when that is the thread that speaks.
+            if (_output is null)
+            {
+                _output = new WaveOut();
+                _output.Init(buffered);
+            }
+
+            output = _output;
+        }
 
         // Newlines delimit utterances on stdin, so an answer containing them would be read as
         // several separate requests.
@@ -103,7 +129,7 @@ internal sealed class PiperSpeechSynthesizer : ISpeechSynthesizer
         TurnTimeline? timeline = TurnTimeline.Current;
         timeline?.Set("spoken_chars", single.Length);
 
-        _output!.Play();
+        output.Play();
         await piper.StandardInput.WriteLineAsync(single.AsMemory(), cancellationToken);
         await piper.StandardInput.FlushAsync(cancellationToken);
         timeline?.Mark(TurnStage.SpeakRequested);
@@ -190,16 +216,34 @@ internal sealed class PiperSpeechSynthesizer : ISpeechSynthesizer
         }
     }
 
-    private void EnsureStarted()
+    /// <summary>
+    /// Measured 2026-12-02: the first answer after launch waited 3.9 s for audio because Piper
+    /// was only started then and had to load its voice model; a warm process answered in under
+    /// 0.5 s. Starting it ahead of time moves that load off the user's wait. Local only.
+    /// </summary>
+    public void WarmUp()
+    {
+        lock (_processGate)
+        {
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            EnsureStarted();
+        }
+    }
+
+    /// <summary>Caller holds <see cref="_processGate"/>.</summary>
+    /// <returns>True when the process had to be started.</returns>
+    private bool EnsureStarted()
     {
         if (_piper is { HasExited: false })
         {
-            return;
+            return false;
         }
 
         StopProcess();
-        // A start here means this turn pays the model load, e.g. after a cancel restarted Piper.
-        TurnTimeline.Current?.Set("piper_cold_start", true);
 
         ProcessStartInfo startInfo = new(_executablePath)
         {
@@ -227,12 +271,10 @@ internal sealed class PiperSpeechSynthesizer : ISpeechSynthesizer
             DiscardOnBufferOverflow = true
         };
 
-        _output = new WaveOut();
-        _output.Init(_bufferedAudio);
-
         _ = Task.Run(() => PumpAudioAsync(piper, _bufferedAudio));
         _ = Task.Run(() => DrainErrorsAsync(piper));
         _lastChunkUtc = DateTime.UtcNow;
+        return true;
     }
 
     /// <summary>Copies stdout into the playback buffer, recording when audio last arrived.</summary>
@@ -300,9 +342,25 @@ internal sealed class PiperSpeechSynthesizer : ISpeechSynthesizer
         }
 
         // The process may still be mid-utterance with audio queued behind it, and there is no
-        // way to tell it to stop. Restarting is the only reliable way to discard that, and it
-        // costs the one-off model load again.
-        StopProcess();
+        // way to tell it to stop. Restarting is the only reliable way to discard that. The
+        // replacement starts in the background now, so the model load is not paid by the next
+        // answer.
+        lock (_processGate)
+        {
+            StopProcess();
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                WarmUp();
+            }
+            catch (Exception exception)
+            {
+                Debug.WriteLine($"Restarting Piper after cancel failed: {exception.GetType().Name}");
+            }
+        });
     }
 
     private void StopProcess()
@@ -345,7 +403,10 @@ internal sealed class PiperSpeechSynthesizer : ISpeechSynthesizer
             return;
         }
 
-        _isDisposed = true;
-        StopProcess();
+        lock (_processGate)
+        {
+            _isDisposed = true;
+            StopProcess();
+        }
     }
 }

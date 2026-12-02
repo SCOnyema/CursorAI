@@ -30,6 +30,9 @@ internal sealed class FallbackVisionProvider : IVisionProvider
     public string Description =>
         $"{_chain[0].Provider.Description}, backed up by {string.Join(", then ", _chain.Skip(1).Select(c => c.Name))}";
 
+    /// <summary>Warms only the chosen provider; backups are the rare path.</summary>
+    public void WarmUp() => _chain[0].Provider.WarmUp();
+
     public async Task<VisionResult> AnalyzeAsync(
         VisionRequest request,
         CancellationToken cancellationToken)

@@ -58,9 +58,11 @@ public partial class App : Application
 
         VisionService = new VisionService(_visionProvider);
         Console.WriteLine($"Vision provider: {_visionProvider.Description}");
+        WarmUpProviderInBackground();
 
         SpeechServices = LocalSpeechServices.Create();
         ReportSpeechAvailability();
+        WarmUpSpeechInBackground();
     }
 
     public BuddyStateManager BuddyStateManager { get; } = new();
@@ -80,9 +82,59 @@ public partial class App : Application
         if (changed)
         {
             Console.WriteLine($"Vision provider: {_visionProvider.Description}");
+            WarmUpProviderInBackground();
         }
 
         return changed;
+    }
+
+    /// <summary>
+    /// Local setup only, off the UI thread. A failure here is never fatal: the same work simply
+    /// happens on the first question instead.
+    /// </summary>
+    private void WarmUpProviderInBackground()
+    {
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                _visionProvider.WarmUp();
+                Console.WriteLine(
+                    $"Vision provider warmed up in {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:F0} ms.");
+            }
+            catch (Exception exception)
+            {
+                Console.Error.WriteLine($"Provider warm-up skipped: {exception.GetType().Name}: {exception.Message}");
+            }
+        });
+    }
+
+    /// <summary>
+    /// Starts the speech engine ahead of the first answer. Local only; a failure just means the
+    /// first answer starts it instead.
+    /// </summary>
+    private void WarmUpSpeechInBackground()
+    {
+        if (SpeechServices.Synthesizer is not { } synthesizer)
+        {
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                synthesizer.WarmUp();
+                Console.WriteLine(
+                    $"Speech output warmed up in {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:F0} ms.");
+            }
+            catch (Exception exception)
+            {
+                Console.Error.WriteLine($"Speech warm-up skipped: {exception.GetType().Name}: {exception.Message}");
+            }
+        });
     }
 
     /// <summary>

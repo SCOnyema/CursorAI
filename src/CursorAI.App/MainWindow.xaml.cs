@@ -261,8 +261,8 @@ public partial class MainWindow : Window
             {
                 Console.WriteLine($"Vision analysis completed in {elapsed.Elapsed.TotalSeconds:F1} seconds.");
                 Console.WriteLine(DescribeResult(result));
-                Console.WriteLine("Vision response:");
-                Console.WriteLine(result.ResponseText);
+                Console.WriteLine("Vision response: (shown in the terminal only, never logged)");
+                FileLog.WriteConsoleOnly(result.ResponseText);
                 _responsePanel.ShowAnswer(result.ResponseText, DescribeResult(result));
                 ShowGuidance(activity, frame, result);
                 timeline.Mark(TurnStage.GuidanceShown);
@@ -737,7 +737,7 @@ public partial class MainWindow : Window
 
         try
         {
-            Console.WriteLine($"Typed: {question}");
+            FileLog.WriteConsoleOnly($"Typed: {question}");
             CapturedFrame frame = _screenCaptureService.CaptureMonitorContainingCursor();
             timeline.Mark(TurnStage.CaptureDone);
 
@@ -755,8 +755,8 @@ public partial class MainWindow : Window
 
             Console.WriteLine($"Typed question completed in {elapsed.Elapsed.TotalSeconds:F1} seconds.");
             Console.WriteLine(DescribeResult(result));
-            Console.WriteLine("Vision response:");
-            Console.WriteLine(result.ResponseText);
+            Console.WriteLine("Vision response: (shown in the terminal only, never logged)");
+            FileLog.WriteConsoleOnly(result.ResponseText);
             _responsePanel.ShowAnswer(result.ResponseText, DescribeResult(result));
             ShowGuidance(activity, frame, result);
             timeline.Mark(TurnStage.GuidanceShown);
@@ -996,7 +996,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            Console.WriteLine($"Heard: {question}");
+            FileLog.WriteConsoleOnly($"Heard: {question}");
 
             // Capture only after the question is known, so the screen reflects what is being
             // asked about rather than whatever was showing when the hotkey was pressed.
@@ -1018,8 +1018,8 @@ public partial class MainWindow : Window
 
             Console.WriteLine($"Voice turn completed in {elapsed.Elapsed.TotalSeconds:F1} seconds.");
             Console.WriteLine(DescribeResult(result));
-            Console.WriteLine("Vision response:");
-            Console.WriteLine(result.ResponseText);
+            Console.WriteLine("Vision response: (shown in the terminal only, never logged)");
+            FileLog.WriteConsoleOnly(result.ResponseText);
             _responsePanel.ShowAnswer(result.ResponseText, DescribeResult(result));
 
             // Guidance first, so the highlight is on screen while the answer is read out.

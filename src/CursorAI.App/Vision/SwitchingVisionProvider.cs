@@ -75,6 +75,17 @@ internal sealed class SwitchingVisionProvider : IVisionProvider
         }
     }
 
+    public void WarmUp()
+    {
+        IVisionProvider current;
+        lock (_gate)
+        {
+            current = _current;
+        }
+
+        current.WarmUp();
+    }
+
     public async Task<VisionResult> AnalyzeAsync(
         VisionRequest request,
         CancellationToken cancellationToken)

@@ -16,4 +16,13 @@ public interface IVisionProvider : IDisposable
     string Description { get; }
 
     Task<VisionResult> AnalyzeAsync(VisionRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Pays one-off local setup costs (loading an SDK, building a client) ahead of the first
+    /// question, on a background thread. Must not touch the network: nothing leaves the
+    /// machine until the user asks. Default: nothing to warm.
+    /// </summary>
+    void WarmUp()
+    {
+    }
 }

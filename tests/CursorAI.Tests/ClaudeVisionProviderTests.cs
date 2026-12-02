@@ -146,6 +146,19 @@ public class ClaudeVisionProviderTests
     }
 
     [Fact]
+    public void WarmUp_DoesItsSetupWithoutContactingTheNetwork()
+    {
+        // The disclosure promises nothing leaves the machine until the user asks, so warming
+        // the SDK at startup must stay local.
+        StubHandler handler = new(HttpStatusCode.OK, Stream("end_turn", "unused"));
+        using ClaudeVisionProvider provider = Create(handler);
+
+        provider.WarmUp();
+
+        Assert.Equal(0, handler.CallCount);
+    }
+
+    [Fact]
     public void ResolveModel_DefaultsToTheCurrentOpus()
     {
         Environment.SetEnvironmentVariable(ClaudeVisionProvider.ModelEnvironmentVariable, null);

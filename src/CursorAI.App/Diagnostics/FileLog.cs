@@ -24,6 +24,7 @@ internal static class FileLog
     private const int RetainedDays = 7;
 
     private static StreamWriter? _writer;
+    private static TextWriter? _consoleOnly;
 
     /// <summary>Where logs are written: %LOCALAPPDATA%\CursorAI\logs.</summary>
     internal static string LogDirectory => Path.Combine(
@@ -63,6 +64,7 @@ internal static class FileLog
             _writer = writer;
             CurrentPath = path;
 
+            _consoleOnly = Console.Out;
             Console.SetOut(new TeeTextWriter(Console.Out, writer, "   "));
             Console.SetError(new TeeTextWriter(Console.Error, writer, "ERR"));
 
@@ -74,6 +76,16 @@ internal static class FileLog
         {
             Debug.WriteLine($"Could not start file logging: {exception.Message}");
         }
+    }
+
+    /// <summary>
+    /// Writes to the terminal only, never to the log file. For what the user asked and what
+    /// came back: the privacy disclosure promises conversation is kept in memory only, and a
+    /// log file that outlives the session would break that.
+    /// </summary>
+    internal static void WriteConsoleOnly(string text)
+    {
+        (_consoleOnly ?? Console.Out).WriteLine(text);
     }
 
     internal static void Stop()
