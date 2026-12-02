@@ -19,7 +19,7 @@ public partial class App : Application
     private const int DuplicateInstanceExitCode = 2;
 
     private readonly Mutex _singleInstanceMutex;
-    private readonly IVisionProvider _visionProvider;
+    private readonly SwitchingVisionProvider _visionProvider;
 
     public App()
     {
@@ -44,7 +44,7 @@ public partial class App : Application
 
         try
         {
-            _visionProvider = VisionProviderFactory.Create();
+            _visionProvider = VisionProviderFactory.CreateSwitching();
         }
         catch (InvalidOperationException exception)
         {
@@ -68,6 +68,22 @@ public partial class App : Application
     public VisionService VisionService { get; }
 
     public LocalSpeechServices SpeechServices { get; }
+
+    /// <summary>
+    /// Applies a provider chosen in settings now rather than on the next question, so the
+    /// panel names the right vendor and a provider that cannot be built is reported at once.
+    /// </summary>
+    /// <returns>True when the provider changed.</returns>
+    public bool ApplyProviderSelection()
+    {
+        bool changed = _visionProvider.Refresh();
+        if (changed)
+        {
+            Console.WriteLine($"Vision provider: {_visionProvider.Description}");
+        }
+
+        return changed;
+    }
 
     /// <summary>
     /// Short provider name for the panel, so the user can see where their screen is going.

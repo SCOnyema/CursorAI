@@ -13,7 +13,7 @@ V0.1 Cursor Companion and V0.2 Controls & State are complete. V0.3.3 now include
 - `ClaudeVisionProvider`, using `claude-opus-5-5` through the Anthropic Messages API (official Anthropic SDK)
 - `OpenAICompatibleVisionProvider`, reaching any endpoint that speaks the OpenAI chat-completions API
 
-There is no automatic fallback between providers. The active provider is chosen at startup from `CURSORAI_VISION_PROVIDER`, or in the settings window (**Ctrl + Alt + K**), which offers `gemini`, `openai` and `claude` along with their keys and models. A provider change applies the next time CursorAI starts; a changed key or model applies to the next request. `compatible` is configured through environment variables only:
+There is no automatic fallback between providers. The active provider is chosen by `CURSORAI_VISION_PROVIDER`, or in the settings window (**Ctrl + Alt + K**), which offers `gemini`, `openai` and `claude` along with their keys and models. A changed provider, key or model applies to the next request, with no restart. `compatible` is configured through environment variables only:
 
 | Value | Reaches | Credential |
 |---|---|---|

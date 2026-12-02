@@ -15,16 +15,36 @@ internal static class VisionProviderFactory
 
     internal static IVisionProvider Create()
     {
-        return Create(AppConfiguration.Resolve(
+        return Create(ResolveConfiguredName());
+    }
+
+    /// <summary>
+    /// The provider that follows configuration: changing the provider in settings applies to
+    /// the next request without a restart.
+    /// </summary>
+    internal static SwitchingVisionProvider CreateSwitching()
+    {
+        return new SwitchingVisionProvider(ResolveConfiguredName, Create);
+    }
+
+    internal static string? ResolveConfiguredName()
+    {
+        return AppConfiguration.Resolve(
             ProviderEnvironmentVariable,
-            static settings => settings.Provider));
+            static settings => settings.Provider);
+    }
+
+    /// <summary>Blank means the default; otherwise trimmed and lower-cased.</summary>
+    internal static string Normalize(string? providerName)
+    {
+        return string.IsNullOrWhiteSpace(providerName)
+            ? DefaultProviderName
+            : providerName.Trim().ToLowerInvariant();
     }
 
     internal static IVisionProvider Create(string? providerName)
     {
-        string selected = string.IsNullOrWhiteSpace(providerName)
-            ? DefaultProviderName
-            : providerName.Trim().ToLowerInvariant();
+        string selected = Normalize(providerName);
 
         return selected switch
         {

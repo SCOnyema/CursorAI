@@ -76,7 +76,7 @@
 
         <TextBlock Grid.Row="9" Foreground="#9A95B8" FontSize="11" TextWrapping="Wrap"
                    Margin="0,0,0,14"
-                   Text="A provider change takes effect the next time CursorAI starts. Keys and models apply to the next request." />
+                   Text="Changes apply to the next question; no restart needed." />
 
         <TextBlock Grid.Row="10" x:Name="StatusText" Foreground="#FF9F43" FontSize="11"
                    TextWrapping="Wrap" Margin="0,0,0,12" Visibility="Collapsed" />

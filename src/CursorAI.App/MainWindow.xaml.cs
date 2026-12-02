@@ -527,7 +527,10 @@ public partial class MainWindow : Window
         try
         {
             SettingsWindow settings = new() { Owner = null };
-            settings.ShowDialog();
+            if (settings.ShowDialog() == true)
+            {
+                ApplyProviderSelection();
+            }
         }
         catch (Exception exception)
         {
@@ -537,6 +540,29 @@ public partial class MainWindow : Window
         finally
         {
             _isSettingsOpen = false;
+        }
+    }
+
+    /// <summary>
+    /// Switches to the provider just saved in settings, without a restart. A provider that
+    /// cannot be built is shown rather than swallowed, and nothing falls back to another one.
+    /// </summary>
+    private void ApplyProviderSelection()
+    {
+        App app = (App)Application.Current;
+        try
+        {
+            if (app.ApplyProviderSelection())
+            {
+                _responsePanel.ProviderDisplayName = app.ProviderDisplayName;
+            }
+        }
+        catch (InvalidOperationException exception)
+        {
+            Console.Error.WriteLine($"Could not switch provider: {exception.Message}");
+            _responsePanel.ShowFailure(
+                "The provider chosen in settings could not be started." + Environment.NewLine
+                + Environment.NewLine + exception.Message);
         }
     }
 
