@@ -1,0 +1,24 @@
+namespace CursorAI.App.Vision;
+
+/// <summary>What kind of input CursorAI can perform on the user's behalf.</summary>
+public enum ActionKind
+{
+    /// <summary>A primary-button click on the step's first target.</summary>
+    Click,
+
+    /// <summary>One key, or one key with modifiers, such as Ctrl+S.</summary>
+    Key
+}
+
+/// <summary>
+/// An action the model proposed for one step of a task the user asked CursorAI to do. It is
+/// only a proposal: nothing is performed until the user approves it, and code decides
+/// separately whether it is allowed at all.
+/// </summary>
+/// <param name="Kind">Click or key.</param>
+/// <param name="Keys">For <see cref="ActionKind.Key"/>, the keys as written, e.g. "Ctrl+Shift+N".</param>
+/// <param name="FlaggedRisky">
+/// The model marked it as one to confirm with care: sending, paying, deleting and the like.
+/// Code applies its own checks too; this can only add a warning, never remove one.
+/// </param>
+public sealed record ProposedAction(ActionKind Kind, string? Keys = null, bool FlaggedRisky = false);

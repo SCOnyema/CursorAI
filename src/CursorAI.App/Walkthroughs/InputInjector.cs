@@ -1,0 +1,254 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using CursorAI.App.Capture;
+
+namespace CursorAI.App.Walkthroughs;
+
+/// <summary>
+/// Performs approved actions: moves the cursor and clicks, or presses keys. Each one first
+/// checks that the screen is still what was approved, and refuses rather than acting on
+/// something else.
+/// </summary>
+/// <remarks>
+/// Windows does not report when input is blocked by UIPI (an elevated window, such as an
+/// administrator prompt, refuses input from a normal process): SendInput still returns
+/// success. The screenshot after each action is what shows whether it worked, and the
+/// walkthrough's repeat limit stops it if it did not.
+/// </remarks>
+internal static class InputInjector
+{
+    private static readonly TimeSpan ModifierReleaseTimeout = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// Waits until the user has let go of Ctrl, Alt, Shift and Win. Approving with the Explain
+    /// shortcut leaves Ctrl and Alt held for a moment, and a click or key sent then would be
+    /// Ctrl+Alt+click: a different action from the one approved.
+    /// </summary>
+    /// <returns>False when they were still held after a few seconds.</returns>
+    internal static async Task<bool> WaitForModifiersReleasedAsync(CancellationToken cancellationToken)
+    {
+        Stopwatch waited = Stopwatch.StartNew();
+        while (AnyModifierDown())
+        {
+            if (waited.Elapsed > ModifierReleaseTimeout)
+            {
+                return false;
+            }
+
+            await Task.Delay(20, cancellationToken);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Clicks a point on screen, if it still belongs to the application the step was about.
+    /// </summary>
+    /// <returns>Null on success, otherwise why nothing was clicked.</returns>
+    internal static string? Click(PhysicalScreenPoint point, nint expectedWindow)
+    {
+        if (CheckPointBelongsTo(point, expectedWindow) is { } problem)
+        {
+            return problem;
+        }
+
+        if (!SetCursorPos(point.X, point.Y))
+        {
+            return "Windows would not move the cursor there";
+        }
+
+        // Some controls only arm on hover; give them a moment to see the cursor arrive.
+        Thread.Sleep(40);
+
+        Input[] inputs =
+        [
+            Mouse(MouseLeftDown),
+            Mouse(MouseLeftUp),
+        ];
+
+        return Send(inputs);
+    }
+
+    /// <summary>
+    /// Presses keys in the application the step was about. If CursorAI's own panel took the
+    /// focus (the user clicked Approve), the application is brought back to the front first.
+    /// </summary>
+    /// <returns>Null on success, otherwise why nothing was pressed.</returns>
+    internal static string? Press(KeyChord keys, nint expectedWindow)
+    {
+        uint expectedProcess = ProcessOf(expectedWindow);
+        if (expectedProcess == 0)
+        {
+            return "the application this step was about has closed";
+        }
+
+        nint foreground = GetForegroundWindow();
+        if (ProcessOf(foreground) == (uint)Environment.ProcessId)
+        {
+            SetForegroundWindow(expectedWindow);
+            Thread.Sleep(80);
+            foreground = GetForegroundWindow();
+        }
+
+        if (ProcessOf(foreground) != expectedProcess)
+        {
+            return "a different application is now in front, so the keys would go to the wrong place";
+        }
+
+        List<Input> inputs = [];
+        foreach (ushort modifier in keys.Modifiers)
+        {
+            inputs.Add(Key(modifier, up: false, extended: false));
+        }
+
+        inputs.Add(Key(keys.Key, up: false, keys.IsExtended));
+        inputs.Add(Key(keys.Key, up: true, keys.IsExtended));
+        for (int i = keys.Modifiers.Count - 1; i >= 0; i--)
+        {
+            inputs.Add(Key(keys.Modifiers[i], up: true, extended: false));
+        }
+
+        return Send([.. inputs]);
+    }
+
+    /// <summary>
+    /// Refuses a click that would land on something other than the application the step was
+    /// about: CursorAI's own windows, or another window that has moved over the target since.
+    /// Compared by process, because menus and dialogs are separate windows of the same one.
+    /// </summary>
+    private static string? CheckPointBelongsTo(PhysicalScreenPoint point, nint expectedWindow)
+    {
+        uint expectedProcess = ProcessOf(expectedWindow);
+        if (expectedProcess == 0)
+        {
+            return "the application this step was about has closed";
+        }
+
+        uint underPoint = ProcessOf(WindowFromPoint(new NativePoint { X = point.X, Y = point.Y }));
+        if (underPoint == (uint)Environment.ProcessId)
+        {
+            return "CursorAI's own window is over the target";
+        }
+
+        return underPoint == expectedProcess
+            ? null
+            : "something else is now covering that spot on the screen";
+    }
+
+    private static bool AnyModifierDown() =>
+        NativeMethods.IsKeyDown(KeyChord.Control)
+        || NativeMethods.IsKeyDown(KeyChord.Alt)
+        || NativeMethods.IsKeyDown(KeyChord.Shift)
+        || NativeMethods.IsKeyDown(KeyChord.Windows)
+        || NativeMethods.IsKeyDown(0x5C);
+
+    private static uint ProcessOf(nint window)
+    {
+        if (window == 0)
+        {
+            return 0;
+        }
+
+        GetWindowThreadProcessId(window, out uint processId);
+        return processId;
+    }
+
+    private static string? Send(Input[] inputs)
+    {
+        uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>());
+        return sent == inputs.Length
+            ? null
+            : $"Windows accepted only {sent} of {inputs.Length} input events (error {Marshal.GetLastPInvokeError()})";
+    }
+
+    private static Input Mouse(uint flags) => new()
+    {
+        Type = InputMouse,
+        Data = new InputUnion { Mouse = new MouseInput { Flags = flags } }
+    };
+
+    private static Input Key(ushort virtualKey, bool up, bool extended) => new()
+    {
+        Type = InputKeyboard,
+        Data = new InputUnion
+        {
+            Keyboard = new KeyboardInput
+            {
+                VirtualKey = virtualKey,
+                Flags = (up ? KeyUp : 0) | (extended ? ExtendedKey : 0)
+            }
+        }
+    };
+
+    private const uint InputMouse = 0;
+    private const uint InputKeyboard = 1;
+    private const uint MouseLeftDown = 0x0002;
+    private const uint MouseLeftUp = 0x0004;
+    private const uint KeyUp = 0x0002;
+    private const uint ExtendedKey = 0x0001;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Input
+    {
+        public uint Type;
+        public InputUnion Data;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct InputUnion
+    {
+        [FieldOffset(0)]
+        public MouseInput Mouse;
+
+        [FieldOffset(0)]
+        public KeyboardInput Keyboard;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MouseInput
+    {
+        public int X;
+        public int Y;
+        public uint MouseData;
+        public uint Flags;
+        public uint Time;
+        public nint ExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KeyboardInput
+    {
+        public ushort VirtualKey;
+        public ushort ScanCode;
+        public uint Flags;
+        public uint Time;
+        public nint ExtraInfo;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint count, Input[] inputs, int size);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll")]
+    private static extern nint WindowFromPoint(NativePoint point);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(nint window);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
+}

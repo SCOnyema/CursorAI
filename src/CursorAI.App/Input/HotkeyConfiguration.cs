@@ -11,7 +11,8 @@ internal sealed record HotkeyConfiguration(
     HotkeyDefinition Vision,
     HotkeyDefinition Quit,
     HotkeyDefinition Type,
-    HotkeyDefinition Settings)
+    HotkeyDefinition Settings,
+    HotkeyDefinition Stop)
 {
     internal const string ActivationVariable = "CURSORAI_HOTKEY_ACTIVATE";
     internal const string CaptureVariable = "CURSORAI_HOTKEY_CAPTURE";
@@ -19,6 +20,7 @@ internal sealed record HotkeyConfiguration(
     internal const string QuitVariable = "CURSORAI_HOTKEY_QUIT";
     internal const string TypeVariable = "CURSORAI_HOTKEY_TYPE";
     internal const string SettingsVariable = "CURSORAI_HOTKEY_SETTINGS";
+    internal const string StopVariable = "CURSORAI_HOTKEY_STOP";
 
     // Three keys on the home row rather than four-key chords, mnemonic (Ask / Screenshot /
     // Describe), and adjacent so each is one left-hand motion.
@@ -47,6 +49,11 @@ internal sealed record HotkeyConfiguration(
     // no terminal in which to set environment variables.
     internal const string DefaultSettings = "Ctrl + Alt + K";
 
+    // Stops whatever CursorAI is doing, from anywhere. Escape only reaches the panel when it
+    // has keyboard focus, which it does not while the user works in another application, and
+    // once CursorAI can click and press keys there has to be a way to halt it that always works.
+    internal const string DefaultStop = "Ctrl + Alt + X";
+
     internal static HotkeyConfiguration FromEnvironment()
     {
         return Resolve(Environment.GetEnvironmentVariable);
@@ -65,7 +72,8 @@ internal sealed record HotkeyConfiguration(
             ResolveOne(readVariable, VisionVariable, DefaultVision),
             ResolveOne(readVariable, QuitVariable, DefaultQuit),
             ResolveOne(readVariable, TypeVariable, DefaultType),
-            ResolveOne(readVariable, SettingsVariable, DefaultSettings));
+            ResolveOne(readVariable, SettingsVariable, DefaultSettings),
+            ResolveOne(readVariable, StopVariable, DefaultStop));
     }
 
     private static HotkeyDefinition ResolveOne(

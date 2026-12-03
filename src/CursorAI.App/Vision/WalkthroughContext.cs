@@ -7,7 +7,11 @@ namespace CursorAI.App.Vision;
 /// </summary>
 /// <param name="Goal">The user's request, as they said or typed it.</param>
 /// <param name="CompletedSteps">Instructions already given, oldest first.</param>
-public sealed record WalkthroughContext(string Goal, IReadOnlyList<string> CompletedSteps);
+/// <param name="Acting">
+/// True when the user asked CursorAI to do the task, so each step may propose an action for
+/// them to approve; false when CursorAI only shows the way.
+/// </param>
+public sealed record WalkthroughContext(string Goal, IReadOnlyList<string> CompletedSteps, bool Acting = false);
 
 /// <summary>Where a walkthrough stands after one step's reply.</summary>
 public enum GuidanceStatus

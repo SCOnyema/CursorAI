@@ -24,9 +24,10 @@ public static class PrivacyConsent
     /// <remarks>
     /// 2 added conversation history to what is sent. 3 added Anthropic as a possible
     /// recipient, whose API has no per-request retention flag. 4 added walkthroughs, which
-    /// send a screenshot after each click on a highlight rather than only on a shortcut.
+    /// send a screenshot after each click on a highlight rather than only on a shortcut. 5 added
+    /// tasks CursorAI does itself, which send one after each action the user approves.
     /// </remarks>
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 5;
 
     public static bool IsAccepted(UserSettings settings)
     {
@@ -55,9 +56,11 @@ public static class PrivacyConsent
         + "  - your last few questions and CursorAI's answers from the past ten minutes, "
         + "so follow-up questions make sense (kept in memory only, never saved to disk)"
         + Environment.NewLine + Environment.NewLine
-        + "When you ask CursorAI to walk you through a task (\"show me how to...\"), it sends a "
-        + "new screenshot after you click each highlighted control or press Describe, until "
-        + "the task is done, you press Cancel, or 12 steps have been sent."
+        + "When you ask CursorAI to walk you through a task (\"show me how to...\") or to do one "
+        + "for you (\"open settings for me\"), it sends a new screenshot after each step: when "
+        + "you click a highlighted control, approve an action, or press Describe. This continues "
+        + "until the task is done, you stop it, or 12 steps have been sent. CursorAI clicks or "
+        + "presses keys only after you approve each action."
         + Environment.NewLine + Environment.NewLine
         + "That screenshot may contain anything visible at the time, including messages, "
         + "documents, credentials and other people's information."
@@ -66,8 +69,8 @@ public static class PrivacyConsent
         + Environment.NewLine
         + "  - audio; speech is recognised and spoken entirely on this machine"
         + Environment.NewLine
-        + "  - anything at all unless you press a shortcut or are in a walkthrough you asked "
-        + "for; there is no background or periodic capture, and no screen recording"
+        + "  - anything at all unless you press a shortcut or are in a walkthrough or task you "
+        + "asked for; there is no background or periodic capture, and no screen recording"
         + Environment.NewLine + Environment.NewLine
         + "It goes only to the provider you choose in settings: Google Gemini, OpenAI, "
         + "Anthropic Claude, or an endpoint you configure yourself. If you also list backup "

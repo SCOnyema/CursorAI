@@ -55,7 +55,7 @@ public class HotkeyConfigurationTests
         string[] names =
         [
             c.Activation.DisplayName, c.Capture.DisplayName, c.Vision.DisplayName,
-            c.Quit.DisplayName, c.Type.DisplayName, c.Settings.DisplayName
+            c.Quit.DisplayName, c.Type.DisplayName, c.Settings.DisplayName, c.Stop.DisplayName
         ];
 
         Assert.Equal(names.Length, names.Distinct().Count());
@@ -70,7 +70,7 @@ public class HotkeyConfigurationTests
             new[]
             {
                 configuration.Activation, configuration.Capture, configuration.Vision,
-                configuration.Quit, configuration.Type, configuration.Settings
+                configuration.Quit, configuration.Type, configuration.Settings, configuration.Stop
             })
         {
             Assert.DoesNotContain("Shift", hotkey.DisplayName);

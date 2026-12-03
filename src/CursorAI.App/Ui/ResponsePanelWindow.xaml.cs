@@ -46,6 +46,9 @@ public partial class ResponsePanelWindow : Window
     /// </summary>
     public event EventHandler? CancelRequested;
 
+    /// <summary>The user approved the action CursorAI proposed.</summary>
+    public event EventHandler? ApproveRequested;
+
     /// <summary>True while an activity owns the state, which is when cancelling is meaningful.</summary>
     private bool IsBusy { get; set; }
 
@@ -193,6 +196,40 @@ public partial class ResponsePanelWindow : Window
             Left = placement.X;
             Top = placement.Y;
         }
+    }
+
+    /// <summary>
+    /// Asks the user to approve an action, showing exactly what it is and any warning.
+    /// </summary>
+    /// <param name="what">What will be done, e.g. "click File".</param>
+    /// <param name="warning">Shown first, in amber, when the action needs particular care.</param>
+    /// <param name="approveKey">The shortcut that also approves.</param>
+    /// <param name="stopKey">The shortcut that stops.</param>
+    public void OfferApproval(string what, string? warning, string approveKey, string stopKey)
+    {
+        StatusText.Text = "Waiting for your approval";
+        ApproveButton.Visibility = Visibility.Visible;
+        MetadataText.Foreground = warning is null
+            ? MetadataBrush
+            : new SolidColorBrush(Color.FromRgb(0xFF, 0xD5, 0x4F));
+        MetadataText.Text =
+            (warning ?? string.Empty)
+            + $"Approve to let CursorAI {what}. {approveKey} approves too; {stopKey} stops.";
+        MetadataText.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>Removes the approval offer, once answered or abandoned.</summary>
+    public void WithdrawApproval()
+    {
+        ApproveButton.Visibility = Visibility.Collapsed;
+        MetadataText.Foreground = MetadataBrush;
+    }
+
+    private static readonly Brush MetadataBrush = new SolidColorBrush(Color.FromRgb(0x7A, 0x76, 0x95));
+
+    private void ApproveButton_Click(object sender, RoutedEventArgs e)
+    {
+        ApproveRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private void CancelButton_Click(object sender, RoutedEventArgs e)

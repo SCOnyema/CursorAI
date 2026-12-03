@@ -35,6 +35,17 @@
                            FontWeight="SemiBold"
                            HorizontalAlignment="Left" />
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="ApproveButton"
+                            Content="Approve"
+                            Visibility="Collapsed"
+                            Padding="8,1,8,2"
+                            FontSize="10"
+                            Margin="0,0,6,0"
+                            Background="#1F5C46"
+                            Foreground="White"
+                            BorderBrush="#3DDC97"
+                            BorderThickness="1"
+                            Click="ApproveButton_Click" />
                     <Button x:Name="CancelButton"
                             Content="Cancel"
                             Visibility="Collapsed"

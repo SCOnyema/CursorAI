@@ -121,6 +121,8 @@ public partial class MainWindow : Window
             _hotkeyService.QuitHotkeyPressed += HotkeyService_QuitHotkeyPressed;
             _hotkeyService.TypeHotkeyPressed += HotkeyService_TypeHotkeyPressed;
             _hotkeyService.SettingsHotkeyPressed += HotkeyService_SettingsHotkeyPressed;
+            _hotkeyService.StopHotkeyPressed += HotkeyService_StopHotkeyPressed;
+            _responsePanel.ApproveRequested += (_, _) => _walkthrough?.Advance();
             _responsePanel.QuestionSubmitted += ResponsePanel_QuestionSubmitted;
             _responsePanel.CancelRequested += ResponsePanel_CancelRequested;
             _responsePanel.ProviderDisplayName = ((App)Application.Current).ProviderDisplayName;
@@ -489,13 +491,18 @@ public partial class MainWindow : Window
             + Environment.NewLine
             + $"{keys.Type.DisplayName}  -  type a question"
             + Environment.NewLine
-            + $"{keys.Vision.DisplayName}  -  explain this screen"
+            + $"{keys.Vision.DisplayName}  -  explain what is under the cursor"
             + Environment.NewLine
             + $"{keys.Capture.DisplayName}  -  save a screenshot, nothing sent"
             + Environment.NewLine
             + $"{keys.Settings.DisplayName}  -  settings"
             + Environment.NewLine
+            + $"{keys.Stop.DisplayName}  -  stop whatever CursorAI is doing"
+            + Environment.NewLine
             + $"{keys.Quit.DisplayName}  -  quit"
+            + Environment.NewLine + Environment.NewLine
+            + "Say \"show me how to...\" for a step-by-step walkthrough, or \"... for me\" to have "
+            + "CursorAI do it, approving each action."
             + Environment.NewLine + Environment.NewLine
             + "Follow-up questions remember the last few answers. Start a new conversation from "
             + "the tray menu, or wait ten minutes."
@@ -754,9 +761,9 @@ public partial class MainWindow : Window
         try
         {
             FileLog.WriteConsoleOnly($"Typed: {question}");
-            if (WalkthroughIntent.IsWalkthroughRequest(question))
+            if (WalkthroughIntent.Classify(question) is { } kind)
             {
-                outcome = await RunWalkthroughAsync(activity, question, elapsed, cancellationSource.Token);
+                outcome = await RunWalkthroughAsync(activity, question, kind, elapsed, cancellationSource.Token);
                 return;
             }
 
@@ -833,6 +840,22 @@ public partial class MainWindow : Window
         {
             _responsePanel.ShowFailure($"{what}.{Environment.NewLine}{Environment.NewLine}{detail}");
         }
+    }
+
+    /// <summary>
+    /// Stops whatever is running: a request, speech, a walkthrough, or a task CursorAI is
+    /// doing. Works from any application, unlike Escape, which needs the panel focused.
+    /// </summary>
+    private void HotkeyService_StopHotkeyPressed(object? sender, EventArgs e)
+    {
+        if (_isShuttingDown)
+        {
+            return;
+        }
+
+        Console.WriteLine("Stop requested.");
+        _speechServices.Synthesizer?.Cancel();
+        CancelActiveRequest();
     }
 
     private void HotkeyService_QuitHotkeyPressed(object? sender, EventArgs e)
@@ -1006,9 +1029,9 @@ public partial class MainWindow : Window
             }
 
             FileLog.WriteConsoleOnly($"Heard: {question}");
-            if (WalkthroughIntent.IsWalkthroughRequest(question))
+            if (WalkthroughIntent.Classify(question) is { } kind)
             {
-                outcome = await RunWalkthroughAsync(activity, question, elapsed, cancellationSource.Token);
+                outcome = await RunWalkthroughAsync(activity, question, kind, elapsed, cancellationSource.Token);
                 return;
             }
 
@@ -1240,19 +1263,31 @@ public partial class MainWindow : Window
     private async Task<string> RunWalkthroughAsync(
         IBuddyActivity activity,
         string goal,
+        WalkthroughKind kind,
         Stopwatch elapsed,
         CancellationToken cancellationToken)
     {
-        Console.WriteLine("Walkthrough started.");
-        WalkthroughHost host = new(this, activity);
+        bool acting = kind == WalkthroughKind.Act;
+        Console.WriteLine(acting ? "Task started: CursorAI will propose each action for approval." : "Walkthrough started.");
+        WalkthroughHost host = new(this, activity, acting);
         _walkthrough = host;
 
         try
         {
-            WalkthroughOutcome outcome = await WalkthroughRunner.RunAsync(goal, host, cancellationToken);
+            WalkthroughOutcome outcome = await WalkthroughRunner.RunAsync(
+                goal,
+                host,
+                cancellationToken,
+                acting: acting);
             Console.WriteLine(
-                $"Walkthrough ended ({outcome}) after {host.StepsShown} step(s) "
+                $"Walkthrough ended ({outcome}) after {host.StepsShown} step(s), "
+                + $"{host.ActionsTaken.Count} action(s) performed, "
                 + $"in {elapsed.Elapsed.TotalSeconds:F1} seconds.");
+            if (host.ActionsTaken.Count > 0)
+            {
+                // What was done names on-screen controls, so it stays out of the log file.
+                FileLog.WriteConsoleOnly("Actions performed: " + string.Join("; ", host.ActionsTaken));
+            }
 
             // Completed and Stuck end on the model's own sentence, already shown and spoken.
             string? closing = outcome switch
@@ -1271,7 +1306,7 @@ public partial class MainWindow : Window
                 _responsePanel.ShowAnswer(closing, "walkthrough stopped");
             }
 
-            return "walkthrough_" + outcome.ToString().ToLowerInvariant();
+            return (acting ? "task_" : "walkthrough_") + outcome.ToString().ToLowerInvariant();
         }
         finally
         {
@@ -1289,20 +1324,28 @@ public partial class MainWindow : Window
     /// What a walkthrough needs from the window: one step captured, asked, shown and spoken,
     /// then the wait for the user to act on it.
     /// </summary>
-    private sealed class WalkthroughHost(MainWindow owner, IBuddyActivity activity) : IWalkthroughHost
+    private sealed class WalkthroughHost(MainWindow owner, IBuddyActivity activity, bool acting) : IWalkthroughHost
     {
         private TaskCompletionSource? _advance;
         private Task? _click;
         private CancellationTokenSource? _clickWatch;
+        private CapturedFrame? _frame;
+        private IReadOnlyList<PhysicalScreenBounds> _onScreen = [];
 
         internal int StepsShown { get; private set; }
 
-        /// <summary>The Explain shortcut, pressed during a walkthrough: the step is done.</summary>
+        /// <summary>What CursorAI did, in order. In memory only.</summary>
+        internal List<string> ActionsTaken { get; } = [];
+
+        /// <summary>
+        /// The Explain shortcut or the Approve button: the user has done the step, or, while an
+        /// action is offered, approves it.
+        /// </summary>
         internal void Advance()
         {
             if (_advance is { } advance)
             {
-                Console.WriteLine("Walkthrough: moving on at your request.");
+                Console.WriteLine("Walkthrough: going ahead at your request.");
                 advance.TrySetResult();
             }
             else
@@ -1328,10 +1371,13 @@ public partial class MainWindow : Window
                 CapturedFrame frame = owner._screenCaptureService.CaptureMonitorContainingCursor();
                 timeline.Mark(TurnStage.CaptureDone);
 
-                string advanceKey = HotkeyConfiguration.FromEnvironment().Vision.DisplayName;
-                string note =
-                    $"Walkthrough step {number} of up to {WalkthroughRunner.DefaultMaximumSteps}: "
-                    + $"click the highlight, or press {advanceKey} once you've done it. Cancel stops.";
+                HotkeyConfiguration keys = HotkeyConfiguration.FromEnvironment();
+                string note = acting
+                    ? $"Step {number} of up to {WalkthroughRunner.DefaultMaximumSteps}. "
+                        + $"{keys.Stop.DisplayName} stops at any time."
+                    : $"Walkthrough step {number} of up to {WalkthroughRunner.DefaultMaximumSteps}: "
+                        + $"click the highlight, or press {keys.Vision.DisplayName} once you've done it. "
+                        + $"{keys.Stop.DisplayName} stops.";
 
                 VisionResult result = await owner.AskAndRespondAsync(
                         activity,
@@ -1356,7 +1402,11 @@ public partial class MainWindow : Window
 
                 StepsShown = number;
                 outcome = status.ToString().ToLowerInvariant();
-                return new WalkthroughStep(result.ResponseText, result.Targets ?? [], status);
+                return new WalkthroughStep(
+                    result.ResponseText,
+                    result.Targets ?? [],
+                    status,
+                    acting ? result.Action : null);
             }
             catch (OperationCanceledException)
             {
@@ -1369,7 +1419,119 @@ public partial class MainWindow : Window
             }
         }
 
-        public async Task WaitForUserAsync(WalkthroughStep step, CancellationToken cancellationToken)
+        public Task WaitForUserAsync(WalkthroughStep step, CancellationToken cancellationToken) =>
+            acting && step.Action is { } action
+                ? ActAsync(step, action, cancellationToken)
+                : WaitForUserToActAsync(cancellationToken);
+
+        /// <summary>
+        /// Offers the proposed action for approval and performs it once approved. Whatever
+        /// cannot be done safely is handed back to the user instead, with the reason.
+        /// </summary>
+        private async Task ActAsync(WalkthroughStep step, ProposedAction action, CancellationToken cancellationToken)
+        {
+            HotkeyConfiguration keys = HotkeyConfiguration.FromEnvironment();
+            ActionAssessment verdict = ActionSafety.Assess(action, step.Instruction, step.Targets);
+
+            if (!verdict.Allowed)
+            {
+                Console.WriteLine("Task: a proposed action was refused by CursorAI's safety rules.");
+                await HandBackAsync(step, $"I won't do that myself: {verdict.Reason}.", keys, cancellationToken);
+                return;
+            }
+
+            string label = step.Targets.FirstOrDefault()?.Label is { Length: > 0 } named ? $"\"{named}\"" : "the highlighted control";
+            string what = action.Kind == ActionKind.Click ? $"click {label}" : $"press {verdict.Keys!.DisplayName}";
+
+            activity.SetState(BuddyState.Guiding);
+            owner._responsePanel.OfferApproval(
+                what,
+                verdict.Risky ? $"Careful: {verdict.Reason}. Check before approving. " : null,
+                keys.Vision.DisplayName,
+                keys.Stop.DisplayName);
+
+            TaskCompletionSource approve = _advance ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task userClicked = _click ?? Task.Delay(Timeout.Infinite, cancellationToken);
+            Task answered;
+            try
+            {
+                answered = await Task.WhenAny(userClicked, approve.Task).WaitAsync(cancellationToken);
+            }
+            finally
+            {
+                owner._responsePanel.WithdrawApproval();
+                StopWatching();
+            }
+
+            if (answered == userClicked)
+            {
+                // They did it themselves, which is just as good.
+                await SettleAsync(cancellationToken);
+                return;
+            }
+
+            if (!await InputInjector.WaitForModifiersReleasedAsync(cancellationToken))
+            {
+                await HandBackAsync(step, "I didn't do it, because Ctrl, Alt, Shift or Win was still held down.", keys, cancellationToken);
+                return;
+            }
+
+            if (action.Kind == ActionKind.Click && _onScreen.Count == 0)
+            {
+                await HandBackAsync(step, "I didn't click, because nothing was highlighted to click.", keys, cancellationToken);
+                return;
+            }
+
+            owner._guidanceOverlay.HideGuidance();
+            nint window = _frame?.ForegroundWindow.WindowHandle ?? 0;
+            string? problem = action.Kind == ActionKind.Click
+                ? InputInjector.Click(Centre(_onScreen[0]), window)
+                : InputInjector.Press(verdict.Keys!, window);
+
+            if (problem is not null)
+            {
+                Console.WriteLine("Task: an approved action was not performed; handed back to the user.");
+                await HandBackAsync(step, $"I didn't {what}: {problem}.", keys, cancellationToken);
+                return;
+            }
+
+            ActionsTaken.Add(what);
+            Console.WriteLine($"Task: performed approved action {ActionsTaken.Count} ({action.Kind}).");
+            await SettleAsync(cancellationToken);
+        }
+
+        /// <summary>Leaves the step to the user, saying why, and waits for them as in a walkthrough.</summary>
+        private async Task HandBackAsync(
+            WalkthroughStep step,
+            string reason,
+            HotkeyConfiguration keys,
+            CancellationToken cancellationToken)
+        {
+            owner._responsePanel.ShowAnswer(
+                step.Instruction,
+                $"{reason} Do it yourself and press {keys.Vision.DisplayName}, or {keys.Stop.DisplayName} to stop.");
+            await WaitForUserToActAsync(cancellationToken);
+        }
+
+        private static PhysicalScreenPoint Centre(PhysicalScreenBounds bounds) =>
+            new(bounds.X + (bounds.Width / 2), bounds.Y + (bounds.Height / 2));
+
+        private void StopWatching()
+        {
+            _clickWatch?.Cancel();
+            _clickWatch?.Dispose();
+            _clickWatch = null;
+            _click = null;
+            _advance = null;
+        }
+
+        private async Task SettleAsync(CancellationToken cancellationToken)
+        {
+            owner._guidanceOverlay.HideGuidance();
+            await Task.Delay(WalkthroughSettleDelay, cancellationToken);
+        }
+
+        private async Task WaitForUserToActAsync(CancellationToken cancellationToken)
         {
             activity.SetState(BuddyState.Guiding);
             TaskCompletionSource advance = _advance ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1381,15 +1543,10 @@ public partial class MainWindow : Window
             }
             finally
             {
-                _clickWatch?.Cancel();
-                _clickWatch?.Dispose();
-                _clickWatch = null;
-                _click = null;
-                _advance = null;
+                StopWatching();
             }
 
-            owner._guidanceOverlay.HideGuidance();
-            await Task.Delay(WalkthroughSettleDelay, cancellationToken);
+            await SettleAsync(cancellationToken);
         }
 
         /// <summary>
@@ -1402,6 +1559,8 @@ public partial class MainWindow : Window
 
             List<PhysicalScreenBounds> onScreen =
                 [.. targets.Select(t => OverlayGeometry.ToScreenBounds(t.Bounds, frame.Monitor.Bounds))];
+            _frame = frame;
+            _onScreen = onScreen;
             if (onScreen.Count == 0)
             {
                 return;

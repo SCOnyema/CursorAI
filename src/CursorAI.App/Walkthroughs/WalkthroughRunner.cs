@@ -6,10 +6,12 @@ namespace CursorAI.App.Walkthroughs;
 /// <param name="Instruction">The sentence shown and spoken.</param>
 /// <param name="Targets">The control to act on, in screenshot pixels; may be empty.</param>
 /// <param name="Status">Step, done or stuck. A reply without a readable status counts as a step.</param>
+/// <param name="Action">The action proposed for CursorAI to perform, when acting; otherwise null.</param>
 internal sealed record WalkthroughStep(
     string Instruction,
     IReadOnlyList<VisionTarget> Targets,
-    GuidanceStatus Status);
+    GuidanceStatus Status,
+    ProposedAction? Action = null);
 
 /// <summary>How a walkthrough ended, other than by cancellation or failure.</summary>
 internal enum WalkthroughOutcome
@@ -58,7 +60,8 @@ internal static class WalkthroughRunner
         string goal,
         IWalkthroughHost host,
         CancellationToken cancellationToken,
-        int maximumSteps = DefaultMaximumSteps)
+        int maximumSteps = DefaultMaximumSteps,
+        bool acting = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(goal);
         ArgumentNullException.ThrowIfNull(host);
@@ -70,7 +73,7 @@ internal static class WalkthroughRunner
         for (int stepNumber = 1; stepNumber <= maximumSteps; stepNumber++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            WalkthroughStep step = await host.RunStepAsync(new WalkthroughContext(goal, [.. given]), cancellationToken);
+            WalkthroughStep step = await host.RunStepAsync(new WalkthroughContext(goal, [.. given], acting), cancellationToken);
 
             switch (step.Status)
             {

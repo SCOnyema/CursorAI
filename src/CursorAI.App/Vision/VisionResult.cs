@@ -26,6 +26,10 @@ namespace CursorAI.App.Vision;
 /// For a walkthrough step, whether the reply is a step, says the goal is reached, or says the
 /// model is stuck. Null when the reply carried no status, including every ordinary question.
 /// </param>
+/// <param name="Action">
+/// For a step of a task CursorAI was asked to do, the input the model proposes to perform.
+/// Null when it proposed none, which leaves the step for the user to do.
+/// </param>
 public sealed record VisionResult(
     string ResponseText,
     string? Model = null,
@@ -35,7 +39,8 @@ public sealed record VisionResult(
     int FollowUpTurns = 0,
     string? AnsweredBy = null,
     string? FallbackNote = null,
-    GuidanceStatus? Status = null);
+    GuidanceStatus? Status = null,
+    ProposedAction? Action = null);
 
 /// <summary>
 /// One on-screen element the model located, for visual guidance to point at.

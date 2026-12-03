@@ -201,7 +201,8 @@ public sealed class OpenAICompatibleVisionProvider : IVisionProvider
                 ? new VisionUsage(usage.TotalTokens, usage.PromptTokens, usage.CompletionTokens)
                 : null,
             Targets: payload?.Targets,
-            Status: payload?.Status);
+            Status: payload?.Status,
+            Action: payload?.Action);
     }
 
     private async Task<HttpResponseMessage> SendAsync(

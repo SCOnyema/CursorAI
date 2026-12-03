@@ -270,7 +270,8 @@ public sealed class ClaudeVisionProvider : IVisionProvider
             model,
             usage,
             Targets: payload?.Targets,
-            Status: payload?.Status);
+            Status: payload?.Status,
+            Action: payload?.Action);
     }
 
     /// <summary>

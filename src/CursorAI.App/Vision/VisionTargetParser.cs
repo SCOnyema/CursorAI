@@ -103,6 +103,7 @@ internal static class VisionTargetParser
         int close = block.LastIndexOfAny([']', '}']);
         List<VisionTarget> parsed = [];
         GuidanceStatus? status = null;
+        ProposedAction? action = null;
 
         if (open < 0 || close <= open)
         {
@@ -115,6 +116,7 @@ internal static class VisionTargetParser
             using JsonDocument document = JsonDocument.Parse(block[open..(close + 1)]);
             JsonElement root = document.RootElement;
             status = ReadStatus(root);
+            action = ReadAction(root);
             JsonElement targets = root.ValueKind == JsonValueKind.Object
                 && root.TryGetProperty("targets", out JsonElement inner)
                     ? inner
@@ -123,7 +125,7 @@ internal static class VisionTargetParser
             if (targets.ValueKind != JsonValueKind.Array)
             {
                 Console.Error.WriteLine("Warning: the guidance block was not a list of targets; no highlight shown.");
-                return new VisionTargetPayload(answer, parsed, status);
+                return new VisionTargetPayload(answer, parsed, status, action);
             }
 
             foreach (JsonElement target in targets.EnumerateArray())
@@ -139,7 +141,41 @@ internal static class VisionTargetParser
             Console.Error.WriteLine($"Warning: the guidance block was malformed ({exception.Message}); no highlight shown.");
         }
 
-        return new VisionTargetPayload(answer, parsed, status);
+        return new VisionTargetPayload(answer, parsed, status, action);
+    }
+
+    /// <summary>
+    /// Reads a proposed action. Anything malformed is null, which leaves the step for the user
+    /// to do by hand: an action CursorAI is unsure of must never be guessed into one it performs.
+    /// </summary>
+    private static ProposedAction? ReadAction(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("action", out JsonElement action)
+            || action.ValueKind != JsonValueKind.Object
+            || !action.TryGetProperty("type", out JsonElement type)
+            || type.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        bool risky = root.TryGetProperty("risk", out JsonElement risk)
+            && risk.ValueKind == JsonValueKind.String
+            && !string.Equals(risk.GetString()?.Trim(), "none", StringComparison.OrdinalIgnoreCase);
+
+        switch (type.GetString()?.Trim().ToLowerInvariant())
+        {
+            case "click":
+                return new ProposedAction(ActionKind.Click, FlaggedRisky: risky);
+            case "key":
+                return action.TryGetProperty("keys", out JsonElement keys)
+                    && keys.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(keys.GetString())
+                        ? new ProposedAction(ActionKind.Key, keys.GetString()!.Trim(), risky)
+                        : null;
+            default:
+                return null;
+        }
     }
 
     /// <summary>
@@ -217,4 +253,5 @@ internal static class VisionTargetParser
 internal sealed record VisionTargetPayload(
     string Answer,
     IReadOnlyList<VisionTarget> Targets,
-    GuidanceStatus? Status = null);
+    GuidanceStatus? Status = null,
+    ProposedAction? Action = null);

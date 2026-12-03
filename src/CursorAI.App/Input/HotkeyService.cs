@@ -13,6 +13,7 @@ internal sealed class HotkeyService : IDisposable
     private const int QuitHotkeyId = 0x4358;
     private const int TypeHotkeyId = 0x4359;
     private const int SettingsHotkeyId = 0x435A;
+    private const int StopHotkeyId = 0x435B;
 
     private readonly HwndSource _source;
     private readonly nint _windowHandle;
@@ -22,6 +23,7 @@ internal sealed class HotkeyService : IDisposable
     private bool _isQuitRegistered;
     private bool _isTypeRegistered;
     private bool _isSettingsRegistered;
+    private bool _isStopRegistered;
     private bool _isDisposed;
     private bool _isHookInstalled;
 
@@ -79,10 +81,18 @@ internal sealed class HotkeyService : IDisposable
                 HotkeyConfiguration.SettingsVariable,
                 unavailable);
 
+            _isStopRegistered = Register(
+                StopHotkeyId,
+                _configuration.Stop,
+                "stop",
+                HotkeyConfiguration.StopVariable,
+                unavailable);
+
             UnavailableHotkeys = unavailable;
 
             if (!_isActivationRegistered && !_isCaptureRegistered && !_isVisionRegistered
-                && !_isQuitRegistered && !_isTypeRegistered && !_isSettingsRegistered)
+                && !_isQuitRegistered && !_isTypeRegistered && !_isSettingsRegistered
+                && !_isStopRegistered)
             {
                 throw new InvalidOperationException(
                     "None of the CursorAI hotkeys could be registered. Another application owns "
@@ -118,6 +128,8 @@ internal sealed class HotkeyService : IDisposable
 
     internal event EventHandler? SettingsHotkeyPressed;
 
+    internal event EventHandler? StopHotkeyPressed;
+
     public void Dispose()
     {
         if (_isDisposed)
@@ -129,6 +141,7 @@ internal sealed class HotkeyService : IDisposable
 
         List<string> failures = [];
         int firstError = 0;
+        TryUnregister(StopHotkeyId, _configuration.Stop.DisplayName, ref _isStopRegistered, failures, ref firstError);
         TryUnregister(SettingsHotkeyId, _configuration.Settings.DisplayName, ref _isSettingsRegistered, failures, ref firstError);
         TryUnregister(TypeHotkeyId, _configuration.Type.DisplayName, ref _isTypeRegistered, failures, ref firstError);
         TryUnregister(QuitHotkeyId, _configuration.Quit.DisplayName, ref _isQuitRegistered, failures, ref firstError);
@@ -148,6 +161,7 @@ internal sealed class HotkeyService : IDisposable
         QuitHotkeyPressed = null;
         TypeHotkeyPressed = null;
         SettingsHotkeyPressed = null;
+        StopHotkeyPressed = null;
 
         if (failures.Count > 0)
         {
@@ -176,6 +190,7 @@ internal sealed class HotkeyService : IDisposable
 
     private void RollBackRegistrations()
     {
+        RollBackRegistration(StopHotkeyId, _configuration.Stop.DisplayName, ref _isStopRegistered);
         RollBackRegistration(SettingsHotkeyId, _configuration.Settings.DisplayName, ref _isSettingsRegistered);
         RollBackRegistration(TypeHotkeyId, _configuration.Type.DisplayName, ref _isTypeRegistered);
         RollBackRegistration(QuitHotkeyId, _configuration.Quit.DisplayName, ref _isQuitRegistered);
@@ -262,6 +277,11 @@ internal sealed class HotkeyService : IDisposable
         else if (wordParameter == SettingsHotkeyId)
         {
             SettingsHotkeyPressed?.Invoke(this, EventArgs.Empty);
+            handled = true;
+        }
+        else if (wordParameter == StopHotkeyId)
+        {
+            StopHotkeyPressed?.Invoke(this, EventArgs.Empty);
             handled = true;
         }
 

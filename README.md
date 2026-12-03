@@ -89,6 +89,7 @@ Environment variables still take precedence over anything saved in settings, so 
 - **Ctrl + Alt + S** (*Screenshot*) performs a local-only capture of the monitor containing the cursor and writes a PNG plus JSON context beneath `artifacts/captures/`. It sends nothing externally.
 - **Ctrl + Alt + T** (*Type*) opens the response panel focused on its input box, so a question can be typed instead of spoken.
 - **Ctrl + Alt + K** (*Keys*) opens settings, where API keys, the provider, and the model can be set without a terminal.
+- **Ctrl + Alt + X** (*Stop*) stops whatever CursorAI is doing (a request, speech, a walkthrough or a task) from any application. Esc does the same only while the panel has keyboard focus.
 
 Every action is also on the notification-area icon's menu, with its shortcut shown beside it.
 
@@ -123,6 +124,26 @@ Guardrails, enforced in code rather than left to the prompt: at most 12 steps (1
 
 A walkthrough sends a screenshot after each click on a highlight, not only on a shortcut, so the privacy disclosure says so and is asked again (version 4).
 
+## Doing tasks for you
+
+Ask CursorAI to do the task instead: “open a new window in VS Code for me”, “turn on dark mode for me”, or “do it for me”. It uses the same one-step-at-a-time loop as a walkthrough, but each step proposes an action:
+
+- **click** one highlighted control, or
+- **press** one key or shortcut, such as Ctrl + S, Enter or Escape.
+
+Nothing happens until you approve it. The panel says exactly what it will do (“Approve to let CursorAI click "File"”); press **Approve** or **Ctrl + Alt + D** to go ahead, or **Ctrl + Alt + X** to stop. Clicking the control yourself counts too. After each action it takes a fresh screenshot to check the action worked before proposing the next.
+
+Safety rules, applied in code whatever the model says:
+
+- **Typing text and dragging are not supported yet.** Those steps are handed back to you, which also keeps CursorAI away from passwords and message bodies.
+- **Windows-key shortcuts are refused**, because they act on Windows itself rather than on the application. So are key names CursorAI does not recognise.
+- **Warnings for actions that are hard to undo.** Anything that looks like sending, posting, paying, buying, deleting, installing or uninstalling, signing out, or closing a window (Alt + F4, Ctrl + W, Ctrl + Q, Delete) is flagged in amber before you approve. The model's own risk flag can add a warning but never remove one.
+- **The target is checked just before acting.** A click is refused if CursorAI's own window or another application now covers the spot. Keys are refused if a different application has come to the front. If you approved with the shortcut, CursorAI waits until you let go of Ctrl and Alt, so the click is not sent as Ctrl + Alt + click.
+- **The walkthrough limits still apply:** at most 12 steps, and three identical steps in a row stop it.
+- **What CursorAI did is listed in the terminal at the end, never in the log file.**
+
+Windows blocks input from normal applications into elevated ones, such as an administrator prompt, without reporting it. CursorAI then sees the screen unchanged and stops after repeating itself.
+
 ## Conversations and follow-ups
 
 Every question, whether spoken, typed or from **Ctrl + Alt + D**, is answered with the last few questions and answers of the conversation as context, so “and then what?” or “where is that?” makes sense. The current screenshot is always attached and wins over anything said earlier; earlier screenshots are never kept or re-sent.
@@ -151,6 +172,7 @@ $env:CURSORAI_HOTKEY_VISION   = "Ctrl + Alt + D"
 $env:CURSORAI_HOTKEY_QUIT     = "Ctrl + Alt + Q"
 $env:CURSORAI_HOTKEY_TYPE     = "Ctrl + Alt + T"
 $env:CURSORAI_HOTKEY_SETTINGS = "Ctrl + Alt + K"
+$env:CURSORAI_HOTKEY_STOP     = "Ctrl + Alt + X"
 ```
 
 On keyboard layouts that use **AltGr** to type accented characters, AltGr is `Ctrl + Alt`, so these defaults can collide with ordinary typing. Override them if that applies to you.

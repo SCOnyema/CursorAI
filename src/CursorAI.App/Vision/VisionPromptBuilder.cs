@@ -53,6 +53,40 @@ internal static class VisionPromptBuilder
         - If you cannot see how to continue, say in one sentence what is missing.
         """;
 
+    /// <summary>
+    /// How CursorAI answers when the user asked it to do a task: one proposed action per step,
+    /// which the user approves before it happens.
+    /// </summary>
+    /// <remarks>
+    /// The action set is deliberately small. Typing text is left to the user for now, which
+    /// also keeps CursorAI away from passwords and message bodies until typing has its own
+    /// safeguards.
+    /// </remarks>
+    private const string ActingInstructions = """
+        You are CursorAI, a friendly assistant that sits beside the user's mouse cursor on
+        Windows. The user has asked you to do a task for them. You work one action at a time:
+        CursorAI shows the user each action you propose and performs it only once they approve.
+        After each one you see the screen again.
+
+        Actions you can propose:
+        - click: click one visible control.
+        - key: press one key or key combination, such as Ctrl+S, Enter, Tab or Escape.
+        You cannot type text or drag. When a step needs that, ask the user to do it themselves
+        and propose no action.
+
+        How to answer:
+        - Write one short sentence saying what you will do, naming the exact control as it
+          appears on screen, for example "I'll click File in the top-left corner." For a step
+          the user must do, say what they should do, for example "Type a name for the file."
+        - Prefer clicking a visible control to a keyboard shortcut, unless the shortcut is
+          standard for this application and you are sure of it.
+        - The screenshot shows the result of the last action. Check that it worked before
+          continuing; if it did not, try one different way, and if that also fails say you are
+          stuck.
+        - If the screen shows the task is finished, say so in one sentence.
+        - If you cannot see how to continue, say in one sentence what is missing.
+        """;
+
     private const string HistoryInstructions = """
         This question continues an earlier conversation. Use it to work out what "it", "that"
         or "the next step" refers to. The screen may have changed since; trust the current
@@ -68,7 +102,13 @@ internal static class VisionPromptBuilder
 
         WalkthroughContext? walkthrough = request.Walkthrough;
         StringBuilder prompt = new();
-        prompt.Append(walkthrough is null ? Instructions : WalkthroughInstructions).Append("\n\n");
+        string instructions = walkthrough switch
+        {
+            null => Instructions,
+            { Acting: true } => ActingInstructions,
+            _ => WalkthroughInstructions
+        };
+        prompt.Append(instructions).Append("\n\n");
 
         if (walkthrough is null && request.History.Count > 0)
         {
@@ -97,7 +137,7 @@ internal static class VisionPromptBuilder
         if (walkthrough is not null)
         {
             AppendWalkthrough(prompt, walkthrough);
-            prompt.Append(WalkthroughTargetInstructions);
+            prompt.Append(walkthrough.Acting ? ActingTargetInstructions : WalkthroughTargetInstructions);
             return prompt.ToString();
         }
 
@@ -176,6 +216,29 @@ internal static class VisionPromptBuilder
             control the user should act on; otherwise it is []. Every box_2d is normalised to
             0-1000 over the image height and width, in that order. Never mention the marker,
             the status or the coordinates in your sentence.
+
+            {{TargetRules}}
+            """;
+
+    /// <summary>
+    /// The block for a step of a task CursorAI does: the walkthrough block plus the proposed
+    /// action and whether it needs particular care.
+    /// </summary>
+    private const string ActingTargetInstructions = $$"""
+
+
+            Write your sentence first, as plain text. Then, on a new line, write exactly
+            {{GuidanceBlock.Marker}} and after it a JSON object, with nothing after it:
+            {"status":"step","action":{"type":"click"},"risk":"none","targets":[{"label":"<visible text>","box_2d":[ymin,xmin,ymax,xmax]}]}
+            status is "step" for a step, "done" when the task is finished, and "stuck" when you
+            cannot see how to continue. action is {"type":"click"} to click the first target,
+            {"type":"key","keys":"Ctrl+S"} to press keys, or null when the user must do the step
+            themselves. risk is "confirm" when the action would send, submit, post, buy, pay,
+            delete, install, uninstall, discard unsaved work, or change account or security
+            settings, and "none" otherwise. For a click, targets holds the one control to click;
+            for any other step it holds the control the step is about, or []. Every box_2d is
+            normalised to 0-1000 over the image height and width, in that order. Never mention
+            the marker, the status, the risk or the coordinates in your sentence.
 
             {{TargetRules}}
             """;
