@@ -97,7 +97,8 @@ public sealed class OpenAIVisionProvider : IVisionProvider
         return new VisionResult(
             payload?.Answer ?? responseText,
             ResolveModel(),
-            Targets: payload?.Targets);
+            Targets: payload?.Targets,
+            Status: payload?.Status);
     }
 
     /// <summary>

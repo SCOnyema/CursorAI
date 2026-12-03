@@ -72,6 +72,40 @@ public class VisionServiceTests
         Assert.Null(provider.Request.ForegroundWindow.ProcessName);
     }
 
+    [Fact]
+    public async Task AWalkthroughStep_CarriesItsContextInsteadOfTheConversation_AndAsksForTargets()
+    {
+        RecordingVisionProvider provider = new(new VisionResult("Click File.", Status: GuidanceStatus.Step));
+        VisionService service = new(provider);
+        await service.AnalyzeAsync("An earlier question", SmallFrame());
+        WalkthroughContext walkthrough = new("show me how to export", ["Click File."]);
+
+        await service.AnalyzeAsync("show me how to export", SmallFrame(), walkthrough: walkthrough);
+
+        Assert.Same(walkthrough, provider.Request!.Walkthrough);
+        Assert.Empty(provider.Request.History);
+        Assert.True(provider.Request.RequestsTargets);
+    }
+
+    [Fact]
+    public async Task AWalkthroughIsRemembered_OnlyOnceItIsDone()
+    {
+        WalkthroughContext walkthrough = new("show me how to export", []);
+        RecordingVisionProvider stepping = new(new VisionResult("Click File.", Status: GuidanceStatus.Step));
+        VisionService service = new(stepping);
+
+        await service.AnalyzeAsync("show me how to export", SmallFrame(), walkthrough: walkthrough);
+        Assert.Empty(service.Conversation.Recent(DateTimeOffset.Now));
+
+        RecordingVisionProvider finishing = new(new VisionResult("It's exported.", Status: GuidanceStatus.Done));
+        VisionService finished = new(finishing);
+        await finished.AnalyzeAsync("show me how to export", SmallFrame(), walkthrough: walkthrough);
+
+        ConversationTurn turn = Assert.Single(finished.Conversation.Recent(DateTimeOffset.Now));
+        Assert.Equal("show me how to export", turn.Question);
+        Assert.Equal("It's exported.", turn.Answer);
+    }
+
     private static CapturedFrame CreateFrame(
         DateTimeOffset capturedAt,
         CapturedMonitorInfo monitor,

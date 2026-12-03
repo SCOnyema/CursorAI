@@ -30,6 +30,29 @@ internal static class VisionPromptBuilder
         - Say so when something is not visible or you are unsure, rather than guessing.
         """;
 
+    /// <summary>
+    /// How CursorAI answers during a "Show me" walkthrough: one step per reply, because the
+    /// user acts on each before the screen is seen again.
+    /// </summary>
+    /// <remarks>
+    /// Not the ordinary instructions plus a note: those ask for numbered steps when the user
+    /// wants to know how to do something, which is exactly what a walkthrough must not do.
+    /// </remarks>
+    private const string WalkthroughInstructions = """
+        You are CursorAI, a friendly assistant that sits beside the user's mouse cursor on
+        Windows. The user has asked you to walk them through a task. They do each step
+        themselves; after each one you see their screen again and give the next.
+
+        How to answer:
+        - Give only the single next step, in one short sentence that names the exact button,
+          menu, tab or field as it appears on screen, for example "Click File in the top-left
+          corner." Never list several steps.
+        - Work from the screenshot: earlier steps may have failed or opened something
+          unexpected, so check where the user actually is before choosing the next step.
+        - If the screen shows the goal has been reached, say so in one sentence.
+        - If you cannot see how to continue, say in one sentence what is missing.
+        """;
+
     private const string HistoryInstructions = """
         This question continues an earlier conversation. Use it to work out what "it", "that"
         or "the next step" refers to. The screen may have changed since; trust the current
@@ -43,10 +66,11 @@ internal static class VisionPromptBuilder
         string processName = request.ForegroundWindow.ProcessName ?? "<unavailable>";
         string windowTitle = request.ForegroundWindow.Title ?? "<unavailable>";
 
+        WalkthroughContext? walkthrough = request.Walkthrough;
         StringBuilder prompt = new();
-        prompt.Append(Instructions).Append("\n\n");
+        prompt.Append(walkthrough is null ? Instructions : WalkthroughInstructions).Append("\n\n");
 
-        if (request.History.Count > 0)
+        if (walkthrough is null && request.History.Count > 0)
         {
             prompt.Append(HistoryInstructions).Append('\n');
             prompt.Append("Earlier in this conversation, oldest first:\n");
@@ -68,6 +92,16 @@ internal static class VisionPromptBuilder
             The user's cursor is at pixel ({request.CursorPositionInImage.X}, {request.CursorPositionInImage.Y}) in the screenshot. It may not be drawn there, so use these coordinates when the user points at something.
             Captured at: {request.CapturedAt:O}.
 
+            """);
+
+        if (walkthrough is not null)
+        {
+            AppendWalkthrough(prompt, walkthrough);
+            prompt.Append(WalkthroughTargetInstructions);
+            return prompt.ToString();
+        }
+
+        prompt.Append($"""
             User question:
             {request.UserPrompt}
             """);
@@ -78,6 +112,23 @@ internal static class VisionPromptBuilder
         }
 
         return prompt.ToString();
+    }
+
+    private static void AppendWalkthrough(StringBuilder prompt, WalkthroughContext walkthrough)
+    {
+        prompt.Append("What the user wants to do:\n").Append(walkthrough.Goal.Trim()).Append("\n\n");
+
+        if (walkthrough.CompletedSteps.Count == 0)
+        {
+            prompt.Append("No steps have been given yet; this is the first.");
+            return;
+        }
+
+        prompt.Append("Steps already given, oldest first. The screenshot shows the screen after the user acted on the last one:\n");
+        for (int i = 0; i < walkthrough.CompletedSteps.Count; i++)
+        {
+            prompt.Append(i + 1).Append(". ").Append(walkthrough.CompletedSteps[i].Trim()).Append('\n');
+        }
     }
 
     /// <summary>
@@ -106,10 +157,33 @@ internal static class VisionPromptBuilder
             Every box_2d is normalised to 0-1000 over the image height and width, in that order.
             Never mention the marker or the coordinates in your answer.
 
-            A target must be something the user could act on: a button, menu item, tab, link,
-            checkbox, text field or similar control. Box the control itself, not a caption
-            beside it. Do not return headings, paragraphs, labels or other passages of text,
-            and never return a target larger than roughly a quarter of the screen. If the
-            answer refers to no actionable control, write the marker followed by [].
+            {{TargetRules}}
+            If the answer refers to no actionable control, write the marker followed by [].
             """;
+
+    /// <summary>
+    /// The block for a walkthrough step: an object, so it can also say whether the goal has
+    /// been reached. Same marker and box convention as <see cref="TargetInstructions"/>.
+    /// </summary>
+    private const string WalkthroughTargetInstructions = $$"""
+
+
+            Write the step first, as plain text. Then, on a new line, write exactly
+            {{GuidanceBlock.Marker}} and after it a JSON object, with nothing after it:
+            {"status":"step","targets":[{"label":"<visible text>","box_2d":[ymin,xmin,ymax,xmax]}]}
+            status is "step" when you gave a step, "done" when the goal has been reached, and
+            "stuck" when you cannot see how to continue. For a step, targets holds the one
+            control the user should act on; otherwise it is []. Every box_2d is normalised to
+            0-1000 over the image height and width, in that order. Never mention the marker,
+            the status or the coordinates in your sentence.
+
+            {{TargetRules}}
+            """;
+
+    private const string TargetRules = """
+        A target must be something the user could act on: a button, menu item, tab, link,
+        checkbox, text field or similar control. Box the control itself, not a caption
+        beside it. Do not return headings, paragraphs, labels or other passages of text,
+        and never return a target larger than roughly a quarter of the screen.
+        """;
 }

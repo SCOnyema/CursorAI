@@ -102,6 +102,7 @@ internal static class VisionTargetParser
         int open = block.IndexOfAny(['[', '{']);
         int close = block.LastIndexOfAny([']', '}']);
         List<VisionTarget> parsed = [];
+        GuidanceStatus? status = null;
 
         if (open < 0 || close <= open)
         {
@@ -113,6 +114,7 @@ internal static class VisionTargetParser
         {
             using JsonDocument document = JsonDocument.Parse(block[open..(close + 1)]);
             JsonElement root = document.RootElement;
+            status = ReadStatus(root);
             JsonElement targets = root.ValueKind == JsonValueKind.Object
                 && root.TryGetProperty("targets", out JsonElement inner)
                     ? inner
@@ -121,7 +123,7 @@ internal static class VisionTargetParser
             if (targets.ValueKind != JsonValueKind.Array)
             {
                 Console.Error.WriteLine("Warning: the guidance block was not a list of targets; no highlight shown.");
-                return new VisionTargetPayload(answer, parsed);
+                return new VisionTargetPayload(answer, parsed, status);
             }
 
             foreach (JsonElement target in targets.EnumerateArray())
@@ -137,7 +139,29 @@ internal static class VisionTargetParser
             Console.Error.WriteLine($"Warning: the guidance block was malformed ({exception.Message}); no highlight shown.");
         }
 
-        return new VisionTargetPayload(answer, parsed);
+        return new VisionTargetPayload(answer, parsed, status);
+    }
+
+    /// <summary>
+    /// Reads a walkthrough step's status. Anything unrecognised is null rather than a guess:
+    /// the caller then treats the reply as a step, which waits for the user instead of ending.
+    /// </summary>
+    private static GuidanceStatus? ReadStatus(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("status", out JsonElement value)
+            || value.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        return value.GetString()?.Trim().ToLowerInvariant() switch
+        {
+            "step" => GuidanceStatus.Step,
+            "done" => GuidanceStatus.Done,
+            "stuck" => GuidanceStatus.Stuck,
+            _ => null
+        };
     }
 
     private static VisionTarget? TryReadTarget(JsonElement target, int imageWidth, int imageHeight)
@@ -190,4 +214,7 @@ internal static class VisionTargetParser
 }
 
 /// <summary>The answer text and located elements from one guidance reply.</summary>
-internal sealed record VisionTargetPayload(string Answer, IReadOnlyList<VisionTarget> Targets);
+internal sealed record VisionTargetPayload(
+    string Answer,
+    IReadOnlyList<VisionTarget> Targets,
+    GuidanceStatus? Status = null);

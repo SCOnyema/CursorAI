@@ -15,7 +15,8 @@ public sealed class VisionRequest
         PhysicalScreenPoint cursorPositionInImage,
         ForegroundWindowInfo foregroundWindow,
         bool requestsTargets = false,
-        IReadOnlyList<ConversationTurn>? history = null)
+        IReadOnlyList<ConversationTurn>? history = null,
+        WalkthroughContext? walkthrough = null)
     {
         UserPrompt = userPrompt;
         EncodedImage = encodedImage;
@@ -28,6 +29,7 @@ public sealed class VisionRequest
         ForegroundWindow = foregroundWindow;
         RequestsTargets = requestsTargets;
         History = history ?? [];
+        Walkthrough = walkthrough;
     }
 
     public string UserPrompt { get; }
@@ -58,4 +60,10 @@ public sealed class VisionRequest
 
     /// <summary>Earlier exchanges in this conversation, oldest first; empty for a fresh one.</summary>
     public IReadOnlyList<ConversationTurn> History { get; }
+
+    /// <summary>
+    /// The walkthrough this request is one step of, or null for an ordinary question. When set,
+    /// the model is asked for the single next step rather than a full answer.
+    /// </summary>
+    public WalkthroughContext? Walkthrough { get; }
 }

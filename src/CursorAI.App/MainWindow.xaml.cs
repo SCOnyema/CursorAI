@@ -17,6 +17,7 @@ using CursorAI.App.Speech;
 using CursorAI.App.Ui;
 using CursorAI.App.State;
 using CursorAI.App.Vision;
+using CursorAI.App.Walkthroughs;
 
 namespace CursorAI.App;
 
@@ -25,12 +26,22 @@ public partial class MainWindow : Window
     private const double CursorOffsetX = 16;
     private const double CursorOffsetY = 16;
     /// <summary>
-    /// The question the Explain shortcut asks. It replaced a development placeholder, "What am I
-    /// looking at, and what is under my cursor?", which made every answer open with exactly
-    /// that: a description of the screen and the cursor's position.
+    /// The question the Explain shortcut asks: about the one thing under the cursor.
     /// </summary>
+    /// <remarks>
+    /// The previous wording, "Explain what I'm looking at and what I can do here, starting with
+    /// the part I'm pointing at", asked for a tour of the whole screen and got one, every time.
+    /// Before that, a development placeholder made every answer open by describing the screen
+    /// and the cursor's position.
+    /// </remarks>
     private const string ExplainScreenQuestion =
-        "Explain what I'm looking at and what I can do here, starting with the part I'm pointing at.";
+        "What is the thing under my cursor, and what does it do? Answer in one or two sentences.";
+
+    /// <summary>
+    /// How long to let an application respond to a walkthrough click (a menu opening, a dialog
+    /// appearing) before the screen is looked at again.
+    /// </summary>
+    private static readonly TimeSpan WalkthroughSettleDelay = TimeSpan.FromMilliseconds(800);
     private static readonly TimeSpan TrackingInterval = TimeSpan.FromMilliseconds(16);
 
     /// <summary>
@@ -55,6 +66,9 @@ public partial class MainWindow : Window
     private bool _isSettingsOpen;
     private bool _isConsentOpen;
     private TrayIconHost? _trayIcon;
+
+    /// <summary>The walkthrough in progress, if any. Explain advances it instead of asking.</summary>
+    private WalkthroughHost? _walkthrough;
 
     public MainWindow()
     {
@@ -223,6 +237,14 @@ public partial class MainWindow : Window
             return;
         }
 
+        // During a walkthrough this shortcut means "I've done this step", for steps a click
+        // cannot signal, such as typing into a field.
+        if (_walkthrough is { } walkthrough)
+        {
+            walkthrough.Advance();
+            return;
+        }
+
         // Ownership is taken before the capture so a second press during capture is rejected
         // as well, and so the scope restores whatever state was current beforehand.
         if (!CanSendScreen())
@@ -290,11 +312,16 @@ public partial class MainWindow : Window
     /// Draws the located elements and moves the buddy to Guiding. Does nothing when the
     /// provider reported no targets, which is the normal case for a plain description.
     /// </summary>
-    private void ShowGuidance(IBuddyActivity activity, CapturedFrame frame, VisionResult result)
+    /// <returns>The targets drawn, snapped where possible; empty when none were.</returns>
+    private IReadOnlyList<VisionTarget> ShowGuidance(
+        IBuddyActivity activity,
+        CapturedFrame frame,
+        VisionResult result,
+        bool persistent = false)
     {
         if (_isShuttingDown || result.Targets is not { Count: > 0 } targets)
         {
-            return;
+            return [];
         }
 
         // Refine the model's estimates with real element bounds where the application
@@ -303,8 +330,9 @@ public partial class MainWindow : Window
         IReadOnlyList<VisionTarget> refined = SnapToUiElements(frame, targets);
 
         Console.WriteLine($"Guidance targets: {string.Join(", ", refined.Select(t => t.Label))}");
-        _guidanceOverlay.ShowGuidance(frame.Monitor, refined, frame.PixelWidth, frame.PixelHeight);
+        _guidanceOverlay.ShowGuidance(frame.Monitor, refined, frame.PixelWidth, frame.PixelHeight, persistent);
         activity.SetState(BuddyState.Guiding);
+        return refined;
     }
 
     /// <summary>
@@ -726,6 +754,12 @@ public partial class MainWindow : Window
         try
         {
             FileLog.WriteConsoleOnly($"Typed: {question}");
+            if (WalkthroughIntent.IsWalkthroughRequest(question))
+            {
+                outcome = await RunWalkthroughAsync(activity, question, elapsed, cancellationSource.Token);
+                return;
+            }
+
             CapturedFrame frame = _screenCaptureService.CaptureMonitorContainingCursor();
             timeline.Mark(TurnStage.CaptureDone);
 
@@ -972,6 +1006,11 @@ public partial class MainWindow : Window
             }
 
             FileLog.WriteConsoleOnly($"Heard: {question}");
+            if (WalkthroughIntent.IsWalkthroughRequest(question))
+            {
+                outcome = await RunWalkthroughAsync(activity, question, elapsed, cancellationSource.Token);
+                return;
+            }
 
             // Capture only after the question is known, so the screen reflects what is being
             // asked about rather than whatever was showing when the hotkey was pressed.
@@ -1046,6 +1085,9 @@ public partial class MainWindow : Window
     /// arriving; highlights are drawn once the guidance block at the end has arrived. With one
     /// that does not, the whole answer is spoken once it is in.
     /// </summary>
+    /// <param name="walkthrough">Set when this is one step of a walkthrough.</param>
+    /// <param name="panelNote">Shown above the provider details in the panel.</param>
+    /// <param name="onGuidanceShown">Called with the targets once they are drawn, even if none were.</param>
     /// <returns>The result, or null when CursorAI is shutting down.</returns>
     private async Task<VisionResult?> AskAndRespondAsync(
         IBuddyActivity activity,
@@ -1054,7 +1096,10 @@ public partial class MainWindow : Window
         TurnTimeline timeline,
         string what,
         Stopwatch elapsed,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        WalkthroughContext? walkthrough = null,
+        string? panelNote = null,
+        Action<IReadOnlyList<VisionTarget>>? onGuidanceShown = null)
     {
         StreamingSpeech? speech = CreateStreamingSpeech(activity, cancellationToken);
         SpeakableTextFilter filter = new();
@@ -1089,7 +1134,8 @@ public partial class MainWindow : Window
                 frame,
                 requestTargets: true,
                 cancellationToken,
-                OnTextDelta);
+                OnTextDelta,
+                walkthrough);
         }
         catch
         {
@@ -1118,10 +1164,13 @@ public partial class MainWindow : Window
         Console.WriteLine(DescribeResult(result));
         Console.WriteLine("Vision response: (shown in the terminal only, never logged)");
         FileLog.WriteConsoleOnly(result.ResponseText);
-        _responsePanel.ShowAnswer(result.ResponseText, DescribeResult(result));
+        _responsePanel.ShowAnswer(
+            result.ResponseText,
+            panelNote is null ? DescribeResult(result) : $"{panelNote}{Environment.NewLine}{DescribeResult(result)}");
 
-        ShowGuidance(activity, frame, result);
+        IReadOnlyList<VisionTarget> drawn = ShowGuidance(activity, frame, result, persistent: walkthrough is not null);
         timeline.Mark(TurnStage.GuidanceShown);
+        onGuidanceShown?.Invoke(drawn);
 
         if (speech is null)
         {
@@ -1180,6 +1229,205 @@ public partial class MainWindow : Window
 
         activity.SetState(BuddyState.Responding);
         await synthesizer.SpeakAsync(spoken, cancellationToken);
+    }
+
+    /// <summary>
+    /// Leads the user through a task one step at a time: highlight a control, wait for them to
+    /// use it, look at the screen again. Runs inside the turn that asked for it, so it owns the
+    /// buddy and the turn's cancellation for its whole length.
+    /// </summary>
+    /// <returns>The outcome to record against the turn.</returns>
+    private async Task<string> RunWalkthroughAsync(
+        IBuddyActivity activity,
+        string goal,
+        Stopwatch elapsed,
+        CancellationToken cancellationToken)
+    {
+        Console.WriteLine("Walkthrough started.");
+        WalkthroughHost host = new(this, activity);
+        _walkthrough = host;
+
+        try
+        {
+            WalkthroughOutcome outcome = await WalkthroughRunner.RunAsync(goal, host, cancellationToken);
+            Console.WriteLine(
+                $"Walkthrough ended ({outcome}) after {host.StepsShown} step(s) "
+                + $"in {elapsed.Elapsed.TotalSeconds:F1} seconds.");
+
+            // Completed and Stuck end on the model's own sentence, already shown and spoken.
+            string? closing = outcome switch
+            {
+                WalkthroughOutcome.Repeating =>
+                    "I gave the same step three times in a row, so I've stopped: the screen isn't "
+                    + "changing the way I expected. Ask again if you'd like to carry on from here.",
+                WalkthroughOutcome.StepLimit =>
+                    $"That's {WalkthroughRunner.DefaultMaximumSteps} steps, the most one walkthrough "
+                    + "takes. Ask again to carry on from here.",
+                _ => null
+            };
+
+            if (closing is not null && !_isShuttingDown)
+            {
+                _responsePanel.ShowAnswer(closing, "walkthrough stopped");
+            }
+
+            return "walkthrough_" + outcome.ToString().ToLowerInvariant();
+        }
+        finally
+        {
+            _walkthrough = null;
+
+            // Walkthrough highlights do not fade on their own, so they must not outlive it.
+            if (!_isShuttingDown)
+            {
+                _guidanceOverlay.HideGuidance();
+            }
+        }
+    }
+
+    /// <summary>
+    /// What a walkthrough needs from the window: one step captured, asked, shown and spoken,
+    /// then the wait for the user to act on it.
+    /// </summary>
+    private sealed class WalkthroughHost(MainWindow owner, IBuddyActivity activity) : IWalkthroughHost
+    {
+        private TaskCompletionSource? _advance;
+        private Task? _click;
+        private CancellationTokenSource? _clickWatch;
+
+        internal int StepsShown { get; private set; }
+
+        /// <summary>The Explain shortcut, pressed during a walkthrough: the step is done.</summary>
+        internal void Advance()
+        {
+            if (_advance is { } advance)
+            {
+                Console.WriteLine("Walkthrough: moving on at your request.");
+                advance.TrySetResult();
+            }
+            else
+            {
+                Console.WriteLine("Walkthrough: still working out the next step; shortcut ignored.");
+            }
+        }
+
+        public async Task<WalkthroughStep> RunStepAsync(
+            WalkthroughContext context,
+            CancellationToken cancellationToken)
+        {
+            int number = context.CompletedSteps.Count + 1;
+            TurnTimeline timeline = owner.BeginTimeline("walkthrough_step");
+            timeline.Set("step", number);
+            Stopwatch elapsed = Stopwatch.StartNew();
+            string outcome = "failed";
+
+            try
+            {
+                owner._guidanceOverlay.HideGuidance();
+                activity.SetState(BuddyState.Thinking);
+                CapturedFrame frame = owner._screenCaptureService.CaptureMonitorContainingCursor();
+                timeline.Mark(TurnStage.CaptureDone);
+
+                string advanceKey = HotkeyConfiguration.FromEnvironment().Vision.DisplayName;
+                string note =
+                    $"Walkthrough step {number} of up to {WalkthroughRunner.DefaultMaximumSteps}: "
+                    + $"click the highlight, or press {advanceKey} once you've done it. Cancel stops.";
+
+                VisionResult result = await owner.AskAndRespondAsync(
+                        activity,
+                        context.Goal,
+                        frame,
+                        timeline,
+                        $"Walkthrough step {number}",
+                        elapsed,
+                        cancellationToken,
+                        context,
+                        note,
+                        targets => WatchFor(frame, targets, cancellationToken))
+                    ?? throw new OperationCanceledException("CursorAI is shutting down.");
+
+                GuidanceStatus status = result.Status ?? GuidanceStatus.Step;
+                if (status != GuidanceStatus.Step)
+                {
+                    owner._responsePanel.ShowAnswer(
+                        result.ResponseText,
+                        status == GuidanceStatus.Done ? "walkthrough finished" : "walkthrough stopped");
+                }
+
+                StepsShown = number;
+                outcome = status.ToString().ToLowerInvariant();
+                return new WalkthroughStep(result.ResponseText, result.Targets ?? [], status);
+            }
+            catch (OperationCanceledException)
+            {
+                outcome = "cancelled";
+                throw;
+            }
+            finally
+            {
+                timeline.Complete(outcome);
+            }
+        }
+
+        public async Task WaitForUserAsync(WalkthroughStep step, CancellationToken cancellationToken)
+        {
+            activity.SetState(BuddyState.Guiding);
+            TaskCompletionSource advance = _advance ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task click = _click ?? Task.Delay(Timeout.Infinite, cancellationToken);
+
+            try
+            {
+                await Task.WhenAny(click, advance.Task).WaitAsync(cancellationToken);
+            }
+            finally
+            {
+                _clickWatch?.Cancel();
+                _clickWatch?.Dispose();
+                _clickWatch = null;
+                _click = null;
+                _advance = null;
+            }
+
+            owner._guidanceOverlay.HideGuidance();
+            await Task.Delay(WalkthroughSettleDelay, cancellationToken);
+        }
+
+        /// <summary>
+        /// Starts listening for the user acting on the step, as soon as it is drawn: they may
+        /// click while it is still being spoken.
+        /// </summary>
+        private void WatchFor(CapturedFrame frame, IReadOnlyList<VisionTarget> targets, CancellationToken cancellationToken)
+        {
+            _advance = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            List<PhysicalScreenBounds> onScreen =
+                [.. targets.Select(t => OverlayGeometry.ToScreenBounds(t.Bounds, frame.Monitor.Bounds))];
+            if (onScreen.Count == 0)
+            {
+                return;
+            }
+
+            owner._responsePanel.MoveOutOfTheWayOf(onScreen);
+            _clickWatch = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _click = WatchForClickAsync(new ClickDetector(onScreen), _clickWatch.Token);
+        }
+
+        private static async Task WatchForClickAsync(ClickDetector detector, CancellationToken cancellationToken)
+        {
+            while (true)
+            {
+                if (NativeMethods.GetCursorPos(out NativeMethods.NativePoint cursor)
+                    && detector.Observe(
+                        NativeMethods.IsPrimaryMouseButtonDown(),
+                        new PhysicalScreenPoint(cursor.X, cursor.Y)))
+                {
+                    Console.WriteLine("Walkthrough: the highlighted control was clicked.");
+                    return;
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(15), cancellationToken);
+            }
+        }
     }
 
     private void MainWindow_Closed(object? sender, EventArgs e)

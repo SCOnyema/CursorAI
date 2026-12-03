@@ -1,0 +1,23 @@
+namespace CursorAI.App.Vision;
+
+/// <summary>
+/// A "Show me" walkthrough in progress: what the user is trying to do, and the steps already
+/// given. Sent with each step's request in place of conversation history, so the model works
+/// out the next single step from the goal and the current screen.
+/// </summary>
+/// <param name="Goal">The user's request, as they said or typed it.</param>
+/// <param name="CompletedSteps">Instructions already given, oldest first.</param>
+public sealed record WalkthroughContext(string Goal, IReadOnlyList<string> CompletedSteps);
+
+/// <summary>Where a walkthrough stands after one step's reply.</summary>
+public enum GuidanceStatus
+{
+    /// <summary>The reply is one more step for the user to take.</summary>
+    Step,
+
+    /// <summary>The screen shows the goal has been reached.</summary>
+    Done,
+
+    /// <summary>The model cannot see how to continue.</summary>
+    Stuck
+}

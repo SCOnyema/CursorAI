@@ -57,11 +57,16 @@ public partial class GuidanceOverlayWindow : Window
     /// <param name="targets">Targets positioned in screenshot pixels.</param>
     /// <param name="imagePixelWidth">Captured image width, used to clamp overreaching boxes.</param>
     /// <param name="imagePixelHeight">Captured image height.</param>
+    /// <param name="persistent">
+    /// Keep the highlight until it is hidden, rather than fading it after a few seconds. A
+    /// walkthrough step stays highlighted until the user has acted on it.
+    /// </param>
     public void ShowGuidance(
         CapturedMonitorInfo monitor,
         IReadOnlyList<VisionTarget> targets,
         int imagePixelWidth,
-        int imagePixelHeight)
+        int imagePixelHeight,
+        bool persistent = false)
     {
         ArgumentNullException.ThrowIfNull(monitor);
         ArgumentNullException.ThrowIfNull(targets);
@@ -117,7 +122,10 @@ public partial class GuidanceOverlayWindow : Window
         _pulse.Begin(this, HandoffBehavior.SnapshotAndReplace, isControllable: true);
 
         _dismissTimer.Stop();
-        _dismissTimer.Start();
+        if (!persistent)
+        {
+            _dismissTimer.Start();
+        }
     }
 
     /// <summary>Clears and hides the overlay. Safe to call when nothing is shown.</summary>

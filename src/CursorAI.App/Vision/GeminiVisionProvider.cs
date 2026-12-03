@@ -275,7 +275,8 @@ public sealed class GeminiVisionProvider : IVisionProvider
             payload?.Answer ?? combined,
             response?.Model,
             ToUsage(response?.Usage),
-            Targets: payload?.Targets);
+            Targets: payload?.Targets,
+            Status: payload?.Status);
     }
 
     private static VisionUsage? ToUsage(GeminiInteractionUsage? usage)

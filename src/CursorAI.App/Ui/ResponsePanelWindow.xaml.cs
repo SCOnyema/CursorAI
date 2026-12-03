@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using CursorAI.App.Capture;
 using CursorAI.App.Models;
 using CursorAI.App.Vision;
 
@@ -150,6 +151,48 @@ public partial class ResponsePanelWindow : Window
             + "allowance, because cancelling stops CursorAI waiting rather than un-sending it.";
         MetadataText.Visibility = Visibility.Collapsed;
         ShowNearCursor(activate: false);
+    }
+
+    /// <summary>
+    /// Moves the panel to a corner of its work area if it covers any of the given screen
+    /// rectangles, in physical pixels.
+    /// </summary>
+    public void MoveOutOfTheWayOf(IReadOnlyList<PhysicalScreenBounds> screenTargets)
+    {
+        if (!IsVisible
+            || screenTargets.Count == 0
+            || PresentationSource.FromVisual(this) is not HwndSource { CompositionTarget: { } target })
+        {
+            return;
+        }
+
+        Matrix toDevice = target.TransformToDevice;
+        Matrix fromDevice = target.TransformFromDevice;
+        Point topLeft = toDevice.Transform(new Point(Left, Top));
+        Point bottomRight = toDevice.Transform(new Point(Left + ActualWidth, Top + ActualHeight));
+        Rect panel = new(topLeft, bottomRight);
+
+        NativeMethods.NativePoint centre = new()
+        {
+            X = (int)((panel.Left + panel.Right) / 2),
+            Y = (int)((panel.Top + panel.Bottom) / 2)
+        };
+        if (!NativeMethods.TryGetCursorWorkArea(centre, out NativeMethods.NativeRect workArea))
+        {
+            return;
+        }
+
+        Rect? moved = PanelPlacement.AwayFrom(
+            panel,
+            new Rect(workArea.Left, workArea.Top, workArea.Right - workArea.Left, workArea.Bottom - workArea.Top),
+            [.. screenTargets.Select(t => new Rect(t.X, t.Y, t.Width, t.Height))]);
+
+        if (moved is { } destination)
+        {
+            Point placement = fromDevice.Transform(destination.TopLeft);
+            Left = placement.X;
+            Top = placement.Y;
+        }
     }
 
     private void CancelButton_Click(object sender, RoutedEventArgs e)

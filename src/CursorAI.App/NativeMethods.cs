@@ -49,6 +49,22 @@ internal static class NativeMethods
         return (GetAsyncKeyState((int)virtualKey) & 0x8000) != 0;
     }
 
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+
+    private const int SmSwapButton = 23;
+    private const uint VkLeftButton = 0x01;
+    private const uint VkRightButton = 0x02;
+
+    /// <summary>
+    /// True while the primary mouse button is held. GetAsyncKeyState reports physical buttons,
+    /// so for someone who has swapped them the primary button is the physical right one.
+    /// </summary>
+    internal static bool IsPrimaryMouseButtonDown()
+    {
+        return IsKeyDown(GetSystemMetrics(SmSwapButton) != 0 ? VkRightButton : VkLeftButton);
+    }
+
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", ExactSpelling = true, SetLastError = true)]
     private static extern nint GetWindowLongPtr(nint windowHandle, int index);
 

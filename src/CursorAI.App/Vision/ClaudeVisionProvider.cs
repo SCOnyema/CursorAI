@@ -269,7 +269,8 @@ public sealed class ClaudeVisionProvider : IVisionProvider
             payload?.Answer ?? responseText.Trim(),
             model,
             usage,
-            Targets: payload?.Targets);
+            Targets: payload?.Targets,
+            Status: payload?.Status);
     }
 
     /// <summary>

@@ -22,6 +22,10 @@ namespace CursorAI.App.Vision;
 /// <param name="FallbackNote">
 /// Why a backup answered instead of the chosen provider, or null when the chosen one did.
 /// </param>
+/// <param name="Status">
+/// For a walkthrough step, whether the reply is a step, says the goal is reached, or says the
+/// model is stuck. Null when the reply carried no status, including every ordinary question.
+/// </param>
 public sealed record VisionResult(
     string ResponseText,
     string? Model = null,
@@ -30,7 +34,8 @@ public sealed record VisionResult(
     IReadOnlyList<VisionTarget>? Targets = null,
     int FollowUpTurns = 0,
     string? AnsweredBy = null,
-    string? FallbackNote = null);
+    string? FallbackNote = null,
+    GuidanceStatus? Status = null);
 
 /// <summary>
 /// One on-screen element the model located, for visual guidance to point at.
