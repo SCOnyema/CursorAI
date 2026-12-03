@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using CursorAI.App.Capture;
 
 namespace CursorAI.App.Walkthroughs;
@@ -90,9 +91,10 @@ internal static class InputInjector
             foreground = GetForegroundWindow();
         }
 
-        if (ProcessOf(foreground) != expectedProcess)
+        if (!SameApplication(ProcessOf(foreground), expectedProcess))
         {
-            return "a different application is now in front, so the keys would go to the wrong place";
+            return "a different application is now in front, so the keys would go to the wrong place "
+                + $"({Describe(foreground)} instead of {Describe(expectedWindow)})";
         }
 
         List<Input> inputs = [];
@@ -114,7 +116,10 @@ internal static class InputInjector
     /// <summary>
     /// Refuses a click that would land on something other than the application the step was
     /// about: CursorAI's own windows, or another window that has moved over the target since.
-    /// Compared by process, because menus and dialogs are separate windows of the same one.
+    /// Compared by application rather than by window, because menus and dialogs are separate
+    /// windows; and by program rather than process ID, because browsers and Electron apps such
+    /// as Edge, Chrome and VS Code run several processes that each own windows. Comparing process
+    /// IDs refused a click on Edge's own close button as "covered" by another Edge process.
     /// </summary>
     private static string? CheckPointBelongsTo(PhysicalScreenPoint point, nint expectedWindow)
     {
@@ -124,15 +129,56 @@ internal static class InputInjector
             return "the application this step was about has closed";
         }
 
-        uint underPoint = ProcessOf(WindowFromPoint(new NativePoint { X = point.X, Y = point.Y }));
+        nint hit = WindowFromPoint(new NativePoint { X = point.X, Y = point.Y });
+        nint root = GetAncestor(hit, RootAncestor);
+        uint underPoint = ProcessOf(root != 0 ? root : hit);
         if (underPoint == (uint)Environment.ProcessId)
         {
             return "CursorAI's own window is over the target";
         }
 
-        return underPoint == expectedProcess
+        return SameApplication(underPoint, expectedProcess)
             ? null
-            : "something else is now covering that spot on the screen";
+            : $"something else is now covering that spot on the screen ({Describe(hit)} instead of {Describe(expectedWindow)})";
+    }
+
+    /// <summary>The same process, or another process of the same program.</summary>
+    private static bool SameApplication(uint processId, uint expectedProcessId)
+    {
+        if (processId == 0 || expectedProcessId == 0)
+        {
+            return false;
+        }
+
+        return processId == expectedProcessId
+            || (ProgramOf(processId) is { } program
+                && string.Equals(program, ProgramOf(expectedProcessId), StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string? ProgramOf(uint processId)
+    {
+        try
+        {
+            using Process process = Process.GetProcessById((int)processId);
+            return process.ProcessName;
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Program and window class, for diagnostics. Never the window title, which is screen content.</summary>
+    private static string Describe(nint window)
+    {
+        if (window == 0)
+        {
+            return "no window";
+        }
+
+        StringBuilder className = new(256);
+        _ = GetClassName(window, className, className.Capacity);
+        return $"{ProgramOf(ProcessOf(window)) ?? "unknown program"} {className}";
     }
 
     private static bool AnyModifierDown() =>
@@ -241,6 +287,14 @@ internal static class InputInjector
 
     [DllImport("user32.dll")]
     private static extern nint WindowFromPoint(NativePoint point);
+
+    private const uint RootAncestor = 2;
+
+    [DllImport("user32.dll")]
+    private static extern nint GetAncestor(nint window, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(nint window, StringBuilder className, int maximumCount);
 
     [DllImport("user32.dll")]
     private static extern nint GetForegroundWindow();
