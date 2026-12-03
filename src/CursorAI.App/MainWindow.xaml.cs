@@ -1490,7 +1490,8 @@ public partial class MainWindow : Window
 
             if (problem is not null)
             {
-                Console.WriteLine("Task: an approved action was not performed; handed back to the user.");
+                // The reasons are fixed phrases, not screen content, so they are safe to log.
+                Console.WriteLine($"Task: an approved action was not performed ({problem}); handed back to the user.");
                 await HandBackAsync(step, $"I didn't {what}: {problem}.", keys, cancellationToken);
                 return;
             }

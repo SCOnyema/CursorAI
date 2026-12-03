@@ -148,6 +148,82 @@ internal static class NativeMethods
 
     internal static nint GetForegroundWindowHandle() => GetForegroundWindow();
 
+    /// <summary>
+    /// The window the user is working in: the foreground window, unless that belongs to
+    /// CursorAI, in which case the application window directly beneath CursorAI's windows.
+    /// See <see cref="Capture.ApplicationWindowPicker"/>.
+    /// </summary>
+    internal static nint GetApplicationWindowHandle()
+    {
+        nint foreground = GetForegroundWindow();
+        uint ownProcess = (uint)Environment.ProcessId;
+        if (foreground == 0 || GetWindowProcessId(foreground) != ownProcess)
+        {
+            return foreground;
+        }
+
+        nint chosen = Capture.ApplicationWindowPicker.Choose(WindowsBelow(foreground), ownProcess);
+        return chosen != 0 ? chosen : foreground;
+    }
+
+    /// <summary>Top-level windows below the given one, nearest first. Capped, as Z-order can change while walking it.</summary>
+    private static IEnumerable<Capture.WindowCandidate> WindowsBelow(nint start)
+    {
+        const uint NextWindow = 2;
+        const int CloakedAttribute = 14;
+        const long ToolWindowStyle = 0x00000080L;
+
+        nint window = start;
+        for (int i = 0; i < 512; i++)
+        {
+            window = GetWindow(window, NextWindow);
+            if (window == 0)
+            {
+                yield break;
+            }
+
+            long extendedStyle = GetWindowLongPtr(window, ExtendedWindowStyleIndex);
+            bool cloaked = DwmGetWindowAttribute(window, CloakedAttribute, out int cloakedValue, sizeof(int)) == 0
+                && cloakedValue != 0;
+            GetWindowRect(window, out NativeRect bounds);
+            StringBuilder className = new(256);
+            _ = GetClassName(window, className, className.Capacity);
+
+            yield return new Capture.WindowCandidate(
+                window,
+                GetWindowProcessId(window),
+                className.ToString(),
+                IsWindowVisible(window),
+                IsIconic(window),
+                cloaked,
+                (extendedStyle & ToolWindowStyle) != 0,
+                (extendedStyle & NoActivateExtendedStyle) != 0,
+                bounds.Right - bounds.Left,
+                bounds.Bottom - bounds.Top);
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern nint GetWindow(nint window, uint command);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(nint window);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsIconic(nint window);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(nint window, out NativeRect rectangle);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(nint window, StringBuilder className, int maximumCount);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(nint window, int attribute, out int value, int size);
+
     internal static uint GetWindowProcessId(nint windowHandle)
     {
         _ = GetWindowThreadProcessId(windowHandle, out uint processId);

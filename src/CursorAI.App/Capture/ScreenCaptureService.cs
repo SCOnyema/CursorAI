@@ -56,7 +56,8 @@ internal sealed class ScreenCaptureService
 
     private static ForegroundWindowInfo CaptureForegroundWindowInfo()
     {
-        nint windowHandle = NativeMethods.GetForegroundWindowHandle();
+        // Not simply the foreground window: after typing a question that is CursorAI's own panel.
+        nint windowHandle = NativeMethods.GetApplicationWindowHandle();
         if (windowHandle == 0)
         {
             return new ForegroundWindowInfo(0, null, null);
