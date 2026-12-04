@@ -39,13 +39,27 @@ internal static class WalkthroughIntent
         "do that for me",
     ];
 
-    /// <summary>Verbs that can open a "... for me" request to act.</summary>
+    /// <summary>
+    /// Verbs that make a request an instruction to act on the screen: "open adobe", "close the
+    /// window", "can you open a new tab". Deliberately excludes verbs that usually ask for
+    /// writing or explaining rather than doing ("make this shorter", "find the bug", "show me
+    /// what this does"); those only act when they end in "for me".
+    /// </summary>
     private static readonly string[] ActVerbs =
     [
-        "open", "close", "click", "create", "make", "start", "export", "save", "turn", "switch",
-        "change", "go to", "find", "enable", "disable", "set", "add", "show", "hide", "launch",
-        "run", "select", "press", "navigate", "toggle", "pin", "unpin", "maximize", "minimize",
+        "open", "close", "click", "start", "export", "save", "turn on", "turn off", "switch",
+        "go to", "enable", "disable", "launch", "run", "press", "navigate to", "toggle", "pin",
+        "unpin", "maximize", "maximise", "minimize", "minimise", "quit", "exit", "mute", "unmute",
     ];
+
+    /// <summary>Further verbs that act only with "for me", being more often about content.</summary>
+    private static readonly string[] ForMeVerbs =
+    [
+        "create", "make", "change", "find", "set", "add", "show", "hide", "select", "turn", "new",
+    ];
+
+    /// <summary>Openers that make a question mark a request rather than a question.</summary>
+    private static readonly string[] RequestOpeners = ["can you ", "could you ", "would you ", "will you ", "can u "];
 
     private static readonly string[] Politeness =
     [
@@ -54,6 +68,9 @@ internal static class WalkthroughIntent
         "could you ",
         "would you ",
         "will you ",
+        "can u ",
+        "i want you to ",
+        "i'd like you to ",
         "hey cursor ",
         "ok ",
         "okay ",
@@ -81,10 +98,24 @@ internal static class WalkthroughIntent
             return WalkthroughKind.Act;
         }
 
+        // "Open source licences: which one is this?" opens with a verb but asks a question. A
+        // question mark means a question, unless it is a polite request: "can you open settings?".
+        string lowered = question.Trim().ToLowerInvariant();
+        bool isQuestion = lowered.EndsWith('?')
+            && !RequestOpeners.Any(opener => lowered.Replace("please ", string.Empty).StartsWith(opener, StringComparison.Ordinal));
+
+        if (!isQuestion && ActVerbs.Any(verb => OpensWith(text, verb)))
+        {
+            return WalkthroughKind.Act;
+        }
+
         bool endsForMe = text.EndsWith(" for me", StringComparison.Ordinal);
-        bool opensWithVerb = ActVerbs.Any(verb => text.StartsWith(verb + " ", StringComparison.Ordinal));
-        return endsForMe && opensWithVerb ? WalkthroughKind.Act : null;
+        return endsForMe && ForMeVerbs.Any(verb => OpensWith(text, verb)) ? WalkthroughKind.Act : null;
     }
+
+    /// <summary>The verb followed by something to act on; a bare "open" is not a request.</summary>
+    private static bool OpensWith(string text, string verb) =>
+        text.StartsWith(verb + " ", StringComparison.Ordinal) && text.Length > verb.Length + 1;
 
     private static string Normalise(string question)
     {

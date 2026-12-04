@@ -43,12 +43,31 @@ internal static class InputInjector
     }
 
     /// <summary>
-    /// Clicks a point on screen, if it still belongs to the application the step was about.
+    /// The process whose window is at a point, ignoring click-through windows such as
+    /// CursorAI's highlights. Recorded when a target is shown, so the click can check that the
+    /// same thing is still there.
     /// </summary>
-    /// <returns>Null on success, otherwise why nothing was clicked.</returns>
-    internal static string? Click(PhysicalScreenPoint point, nint expectedWindow)
+    internal static uint ProcessAt(PhysicalScreenPoint point)
     {
-        if (CheckPointBelongsTo(point, expectedWindow) is { } problem)
+        nint hit = WindowFromPoint(new NativePoint { X = point.X, Y = point.Y });
+        nint root = GetAncestor(hit, RootAncestor);
+        return ProcessOf(root != 0 ? root : hit);
+    }
+
+    internal static uint ProcessOfWindow(nint window) => ProcessOf(window);
+
+    /// <summary>
+    /// Clicks a point on screen, if the same application is still there as when the target
+    /// was shown.
+    /// </summary>
+    /// <param name="expectedProcess">
+    /// The process that was under the point when the target was shown. Not simply the
+    /// application in front: a target on the taskbar belongs to Windows Explorer.
+    /// </param>
+    /// <returns>Null on success, otherwise why nothing was clicked.</returns>
+    internal static string? Click(PhysicalScreenPoint point, uint expectedProcess)
+    {
+        if (CheckPointBelongsTo(point, expectedProcess) is { } problem)
         {
             return problem;
         }
@@ -121,17 +140,15 @@ internal static class InputInjector
     /// as Edge, Chrome and VS Code run several processes that each own windows. Comparing process
     /// IDs refused a click on Edge's own close button as "covered" by another Edge process.
     /// </summary>
-    private static string? CheckPointBelongsTo(PhysicalScreenPoint point, nint expectedWindow)
+    private static string? CheckPointBelongsTo(PhysicalScreenPoint point, uint expectedProcess)
     {
-        uint expectedProcess = ProcessOf(expectedWindow);
-        if (expectedProcess == 0)
+        if (expectedProcess == 0 || ProgramOf(expectedProcess) is null)
         {
             return "the application this step was about has closed";
         }
 
         nint hit = WindowFromPoint(new NativePoint { X = point.X, Y = point.Y });
-        nint root = GetAncestor(hit, RootAncestor);
-        uint underPoint = ProcessOf(root != 0 ? root : hit);
+        uint underPoint = ProcessAt(point);
         if (underPoint == (uint)Environment.ProcessId)
         {
             return "CursorAI's own window is over the target";
@@ -139,7 +156,7 @@ internal static class InputInjector
 
         return SameApplication(underPoint, expectedProcess)
             ? null
-            : $"something else is now covering that spot on the screen ({Describe(hit)} instead of {Describe(expectedWindow)})";
+            : $"something else is now covering that spot on the screen ({Describe(hit)} instead of {ProgramOf(expectedProcess)})";
     }
 
     /// <summary>The same process, or another process of the same program.</summary>

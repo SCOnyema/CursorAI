@@ -126,7 +126,7 @@ A walkthrough sends a screenshot after each click on a highlight, not only on a 
 
 ## Doing tasks for you
 
-Ask CursorAI to do the task instead: “open a new window in VS Code for me”, “turn on dark mode for me”, or “do it for me”. It uses the same one-step-at-a-time loop as a walkthrough, but each step proposes an action:
+Ask CursorAI to do the task instead, as an instruction: “open adobe”, “close the window”, “can you open a new tab?”, “create a new folder for me”, or “do it for me”. Instructions starting with *open, close, click, start, launch, run, save, export, switch, go to, turn on/off, enable, disable, toggle, press, pin, minimise, maximise, quit* act directly. Verbs that more often ask about content (*make, find, change, add, show, create…*) act only with “for me”, so “make this paragraph shorter” stays an ordinary question. A plain question mark keeps it a question (“Open source licences: which one is this?”) unless it is a polite request (“could you close this window?”). It uses the same one-step-at-a-time loop as a walkthrough, but each step proposes an action:
 
 - **click** one highlighted control, or
 - **press** one key or shortcut, such as Ctrl + S, Enter or Escape.
@@ -138,7 +138,7 @@ Safety rules, applied in code whatever the model says:
 - **Typing text and dragging are not supported yet.** Those steps are handed back to you, which also keeps CursorAI away from passwords and message bodies.
 - **Windows-key shortcuts are refused**, because they act on Windows itself rather than on the application. So are key names CursorAI does not recognise.
 - **Warnings for actions that are hard to undo.** Anything that looks like sending, posting, paying, buying, deleting, installing or uninstalling, signing out, or closing a window (Alt + F4, Ctrl + W, Ctrl + Q, Delete) is flagged in amber before you approve. The model's own risk flag can add a warning but never remove one.
-- **The target is checked just before acting.** A click is refused if CursorAI's own window or another application now covers the spot. Keys are refused if a different application has come to the front. If you approved with the shortcut, CursorAI waits until you let go of Ctrl and Alt, so the click is not sent as Ctrl + Alt + click.
+- **The target is checked just before acting.** A click is refused if CursorAI's own window, or a different program from the one under the spot when it was highlighted, now covers it. That allows taskbar targets, which belong to Windows Explorer rather than the application in front, and apps such as Edge and VS Code that run several processes. Keys are refused if a different application has come to the front. If you approved with the shortcut, CursorAI waits until you let go of Ctrl and Alt, so the click is not sent as Ctrl + Alt + click.
 - **The walkthrough limits still apply:** at most 12 steps, and three identical steps in a row stop it.
 - **What CursorAI did is listed in the terminal at the end, never in the log file.**
 

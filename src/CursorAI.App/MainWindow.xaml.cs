@@ -1331,6 +1331,7 @@ public partial class MainWindow : Window
         private CancellationTokenSource? _clickWatch;
         private CapturedFrame? _frame;
         private IReadOnlyList<PhysicalScreenBounds> _onScreen = [];
+        private uint _processAtTarget;
 
         internal int StepsShown { get; private set; }
 
@@ -1485,7 +1486,7 @@ public partial class MainWindow : Window
             owner._guidanceOverlay.HideGuidance();
             nint window = _frame?.ForegroundWindow.WindowHandle ?? 0;
             string? problem = action.Kind == ActionKind.Click
-                ? InputInjector.Click(Centre(_onScreen[0]), window)
+                ? InputInjector.Click(Centre(_onScreen[0]), _processAtTarget)
                 : InputInjector.Press(verdict.Keys!, window);
 
             if (problem is not null)
@@ -1562,6 +1563,13 @@ public partial class MainWindow : Window
                 [.. targets.Select(t => OverlayGeometry.ToScreenBounds(t.Bounds, frame.Monitor.Bounds))];
             _frame = frame;
             _onScreen = onScreen;
+
+            // What is under the first target now, while it is shown, for the click to check
+            // against later. Falls back to the application in front if that cannot be read.
+            uint underTarget = onScreen.Count > 0 ? InputInjector.ProcessAt(Centre(onScreen[0])) : 0;
+            _processAtTarget = underTarget != 0 && underTarget != (uint)Environment.ProcessId
+                ? underTarget
+                : InputInjector.ProcessOfWindow(frame.ForegroundWindow.WindowHandle);
             if (onScreen.Count == 0)
             {
                 return;

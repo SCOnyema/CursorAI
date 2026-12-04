@@ -13,6 +13,13 @@ public class ActIntentTests
     [InlineData("Turn on dark mode for me.")]
     [InlineData("Do it for me")]
     [InlineData("okay do this for me")]
+    [InlineData("Can you open a new tab and add gmail.com")]
+    [InlineData("Could you please close this window?")]
+    [InlineData("close the window")]
+    [InlineData("open adobe")]
+    [InlineData("please turn on dark mode")]
+    [InlineData("I want you to go to settings")]
+    [InlineData("create a new folder for me")]
     public void RecognisesRequestsToDoTheTask(string question)
     {
         Assert.Equal(WalkthroughKind.Act, WalkthroughIntent.Classify(question));
@@ -23,6 +30,10 @@ public class ActIntentTests
     [InlineData("Is this setting good for me")]
     [InlineData("How do I open a new window?")]
     [InlineData("Open")]
+    [InlineData("Show me what this button does")]
+    [InlineData("Make this paragraph shorter")]
+    [InlineData("Find the bug in this function")]
+    [InlineData("Open source licences: which one is this?")]
     public void DoesNotActOnQuestions(string question)
     {
         Assert.Null(WalkthroughIntent.Classify(question));
