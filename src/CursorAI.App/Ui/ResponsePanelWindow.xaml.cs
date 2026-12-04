@@ -49,6 +49,9 @@ public partial class ResponsePanelWindow : Window
     /// <summary>The user approved the action CursorAI proposed.</summary>
     public event EventHandler? ApproveRequested;
 
+    /// <summary>The user approved this action and every later ordinary one in the task.</summary>
+    public event EventHandler? ApproveAllRequested;
+
     /// <summary>True while an activity owns the state, which is when cancelling is meaningful.</summary>
     private bool IsBusy { get; set; }
 
@@ -205,10 +208,15 @@ public partial class ResponsePanelWindow : Window
     /// <param name="warning">Shown first, in amber, when the action needs particular care.</param>
     /// <param name="approveKey">The shortcut that also approves.</param>
     /// <param name="stopKey">The shortcut that stops.</param>
-    public void OfferApproval(string what, string? warning, string approveKey, string stopKey)
+    /// <param name="offerApproveAll">
+    /// Also offer "Approve all". Never for an action with a warning, so one click cannot wave
+    /// through the actions most worth reading.
+    /// </param>
+    public void OfferApproval(string what, string? warning, string approveKey, string stopKey, bool offerApproveAll = false)
     {
         StatusText.Text = "Waiting for your approval";
         ApproveButton.Visibility = Visibility.Visible;
+        ApproveAllButton.Visibility = offerApproveAll && warning is null ? Visibility.Visible : Visibility.Collapsed;
         MetadataText.Foreground = warning is null
             ? MetadataBrush
             : new SolidColorBrush(Color.FromRgb(0xFF, 0xD5, 0x4F));
@@ -218,14 +226,31 @@ public partial class ResponsePanelWindow : Window
         MetadataText.Visibility = Visibility.Visible;
     }
 
+    /// <summary>
+    /// Says what CursorAI is about to do under an "Approve all", giving a moment to stop it.
+    /// </summary>
+    public void ShowAutoApproved(string what, string stopKey)
+    {
+        StatusText.Text = "Approved for this task";
+        MetadataText.Foreground = MetadataBrush;
+        MetadataText.Text = $"About to {what}. Approved for the rest of this task; {stopKey} stops.";
+        MetadataText.Visibility = Visibility.Visible;
+    }
+
     /// <summary>Removes the approval offer, once answered or abandoned.</summary>
     public void WithdrawApproval()
     {
         ApproveButton.Visibility = Visibility.Collapsed;
+        ApproveAllButton.Visibility = Visibility.Collapsed;
         MetadataText.Foreground = MetadataBrush;
     }
 
     private static readonly Brush MetadataBrush = new SolidColorBrush(Color.FromRgb(0x7A, 0x76, 0x95));
+
+    private void ApproveAllButton_Click(object sender, RoutedEventArgs e)
+    {
+        ApproveAllRequested?.Invoke(this, EventArgs.Empty);
+    }
 
     private void ApproveButton_Click(object sender, RoutedEventArgs e)
     {

@@ -364,3 +364,28 @@ public class TypingSafetyTests
         Assert.Contains("never types into", PrivacyConsent.DisclosureText);
     }
 }
+
+public class ApproveAllSafetyTests
+{
+    [Theory]
+    [InlineData("Enter")]
+    [InlineData("Ctrl+Enter")]
+    [InlineData("Shift+Enter")]
+    public void Enter_AlwaysCarriesAWarning_SoApproveAllNeverPressesItUnseen(string keys)
+    {
+        ActionAssessment verdict = ActionSafety.Assess(new ProposedAction(ActionKind.Key, keys), "I'll open the address.", []);
+
+        Assert.True(verdict.Allowed);
+        Assert.True(verdict.Risky);
+        Assert.Contains("submit", verdict.Reason);
+    }
+
+    [Theory]
+    [InlineData("Ctrl+T")]
+    [InlineData("Tab")]
+    [InlineData("Escape")]
+    public void OrdinaryKeys_CarryNoWarning_SoApproveAllCoversThem(string keys)
+    {
+        Assert.False(ActionSafety.Assess(new ProposedAction(ActionKind.Key, keys), "I'll press it.", []).Risky);
+    }
+}

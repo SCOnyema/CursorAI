@@ -18,4 +18,12 @@ internal interface IUiElementSource
     /// exposes nothing usable.
     /// </summary>
     IReadOnlyList<UiElement> GetElements(nint windowHandle);
+
+    /// <summary>
+    /// Wakes a window's accessibility tree ahead of <see cref="GetElements"/>, for applications
+    /// that build it only on request. Returns at once. Default: nothing to do.
+    /// </summary>
+    void Prime(nint windowHandle)
+    {
+    }
 }

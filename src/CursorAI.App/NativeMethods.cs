@@ -166,6 +166,18 @@ internal static class NativeMethods
         return chosen != 0 ? chosen : foreground;
     }
 
+    /// <summary>The window's class name, or an empty string.</summary>
+    internal static string GetWindowClassName(nint window)
+    {
+        if (window == 0)
+        {
+            return string.Empty;
+        }
+
+        StringBuilder className = new(256);
+        return GetClassName(window, className, className.Capacity) > 0 ? className.ToString() : string.Empty;
+    }
+
     /// <summary>Top-level windows below the given one, nearest first. Capped, as Z-order can change while walking it.</summary>
     private static IEnumerable<Capture.WindowCandidate> WindowsBelow(nint start)
     {

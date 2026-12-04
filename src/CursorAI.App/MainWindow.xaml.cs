@@ -42,6 +42,12 @@ public partial class MainWindow : Window
     /// appearing) before the screen is looked at again.
     /// </summary>
     private static readonly TimeSpan WalkthroughSettleDelay = TimeSpan.FromMilliseconds(800);
+
+    /// <summary>
+    /// How long an action approved in advance is shown before it happens, so it can be read
+    /// and stopped.
+    /// </summary>
+    private static readonly TimeSpan AutoApprovedPause = TimeSpan.FromMilliseconds(1200);
     private static readonly TimeSpan TrackingInterval = TimeSpan.FromMilliseconds(16);
 
     /// <summary>
@@ -123,6 +129,7 @@ public partial class MainWindow : Window
             _hotkeyService.SettingsHotkeyPressed += HotkeyService_SettingsHotkeyPressed;
             _hotkeyService.StopHotkeyPressed += HotkeyService_StopHotkeyPressed;
             _responsePanel.ApproveRequested += (_, _) => _walkthrough?.Advance();
+            _responsePanel.ApproveAllRequested += (_, _) => _walkthrough?.ApproveAll();
             _responsePanel.QuestionSubmitted += ResponsePanel_QuestionSubmitted;
             _responsePanel.CancelRequested += ResponsePanel_CancelRequested;
             _responsePanel.ProviderDisplayName = ((App)Application.Current).ProviderDisplayName;
@@ -315,7 +322,7 @@ public partial class MainWindow : Window
     /// provider reported no targets, which is the normal case for a plain description.
     /// </summary>
     /// <returns>The targets drawn, snapped where possible; empty when none were.</returns>
-    private IReadOnlyList<VisionTarget> ShowGuidance(
+    private async Task<IReadOnlyList<VisionTarget>> ShowGuidance(
         IBuddyActivity activity,
         CapturedFrame frame,
         VisionResult result,
@@ -327,9 +334,14 @@ public partial class MainWindow : Window
         }
 
         // Refine the model's estimates with real element bounds where the application
-        // exposes them. Costs ~150ms against a ~66s request, and silently changes nothing on
-        // windows that report no usable elements.
-        IReadOnlyList<VisionTarget> refined = SnapToUiElements(frame, targets);
+        // exposes them, silently changing nothing on windows that report no usable elements.
+        // Off the UI thread: a large window such as VS Code takes most of a second to read, and
+        // the buddy and panel would freeze meanwhile.
+        IReadOnlyList<VisionTarget> refined = await Task.Run(() => SnapToUiElements(frame, targets));
+        if (_isShuttingDown)
+        {
+            return [];
+        }
 
         Console.WriteLine($"Guidance targets: {string.Join(", ", refined.Select(t => t.Label))}");
         _guidanceOverlay.ShowGuidance(frame.Monitor, refined, frame.PixelWidth, frame.PixelHeight, persistent);
@@ -361,7 +373,8 @@ public partial class MainWindow : Window
             }
 
             Console.WriteLine(
-                $"UI Automation: {elements.Count} elements in {elapsed.ElapsedMilliseconds} ms, "
+                $"UI Automation: {elements.Count} elements from {frame.ForegroundWindow.ProcessName ?? "unknown program"} "
+                + $"in {elapsed.ElapsedMilliseconds} ms, "
                 + $"{changed} of {targets.Count} targets snapped to exact bounds."
                 + (elements.Count == 0
                     ? " This window exposes no usable elements, so model coordinates are used."
@@ -1124,6 +1137,10 @@ public partial class MainWindow : Window
         string? panelNote = null,
         Action<IReadOnlyList<VisionTarget>>? onGuidanceShown = null)
     {
+        // Wake the application's accessibility tree now, while the model is thinking, so the
+        // highlight can snap to real control bounds when the answer arrives.
+        _uiElements.Prime(frame.ForegroundWindow.WindowHandle);
+
         StreamingSpeech? speech = CreateStreamingSpeech(activity, cancellationToken);
         SpeakableTextFilter filter = new();
         StringBuilder shown = new();
@@ -1191,7 +1208,7 @@ public partial class MainWindow : Window
             result.ResponseText,
             panelNote is null ? DescribeResult(result) : $"{panelNote}{Environment.NewLine}{DescribeResult(result)}");
 
-        IReadOnlyList<VisionTarget> drawn = ShowGuidance(activity, frame, result, persistent: walkthrough is not null);
+        IReadOnlyList<VisionTarget> drawn = await ShowGuidance(activity, frame, result, persistent: walkthrough is not null);
         timeline.Mark(TurnStage.GuidanceShown);
         onGuidanceShown?.Invoke(drawn);
 
@@ -1335,6 +1352,26 @@ public partial class MainWindow : Window
 
         internal int StepsShown { get; private set; }
 
+        /// <summary>
+        /// Set by "Approve all": later ordinary actions in this task go ahead without asking.
+        /// Lasts only as long as this host, which is one task.
+        /// </summary>
+        private bool _approveAll;
+
+        /// <summary>Approves the action on offer and every later ordinary one in this task.</summary>
+        internal void ApproveAll()
+        {
+            if (_advance is null)
+            {
+                Console.WriteLine("Walkthrough: nothing to approve yet; Approve all ignored.");
+                return;
+            }
+
+            _approveAll = true;
+            Console.WriteLine("Task: ordinary actions approved for the rest of this task.");
+            Advance();
+        }
+
         /// <summary>What CursorAI did, in order. In memory only.</summary>
         internal List<string> ActionsTaken { get; } = [];
 
@@ -1450,30 +1487,43 @@ public partial class MainWindow : Window
             };
 
             activity.SetState(BuddyState.Guiding);
-            owner._responsePanel.OfferApproval(
-                what,
-                verdict.Risky ? $"Careful: {verdict.Reason}. Check before approving. " : null,
-                keys.Vision.DisplayName,
-                keys.Stop.DisplayName);
 
-            TaskCompletionSource approve = _advance ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
-            Task userClicked = _click ?? Task.Delay(Timeout.Infinite, cancellationToken);
-            Task answered;
-            try
+            // Under "Approve all", ordinary actions go ahead after a short pause that shows what
+            // is about to happen and leaves time to stop it. Anything with a warning still asks.
+            if (_approveAll && !verdict.Risky)
             {
-                answered = await Task.WhenAny(userClicked, approve.Task).WaitAsync(cancellationToken);
-            }
-            finally
-            {
-                owner._responsePanel.WithdrawApproval();
                 StopWatching();
+                owner._responsePanel.ShowAutoApproved(what, keys.Stop.DisplayName);
+                await Task.Delay(AutoApprovedPause, cancellationToken);
             }
-
-            if (answered == userClicked)
+            else
             {
-                // They did it themselves, which is just as good.
-                await SettleAsync(cancellationToken);
-                return;
+                owner._responsePanel.OfferApproval(
+                    what,
+                    verdict.Risky ? $"Careful: {verdict.Reason}. Check before approving. " : null,
+                    keys.Vision.DisplayName,
+                    keys.Stop.DisplayName,
+                    offerApproveAll: !_approveAll);
+
+                TaskCompletionSource approve = _advance ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+                Task userClicked = _click ?? Task.Delay(Timeout.Infinite, cancellationToken);
+                Task answered;
+                try
+                {
+                    answered = await Task.WhenAny(userClicked, approve.Task).WaitAsync(cancellationToken);
+                }
+                finally
+                {
+                    owner._responsePanel.WithdrawApproval();
+                    StopWatching();
+                }
+
+                if (answered == userClicked)
+                {
+                    // They did it themselves, which is just as good.
+                    await SettleAsync(cancellationToken);
+                    return;
+                }
             }
 
             if (!await InputInjector.WaitForModifiersReleasedAsync(cancellationToken))

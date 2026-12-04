@@ -132,7 +132,9 @@ Ask CursorAI to do the task instead, as an instruction: “open adobe”, “clo
 - **press** one key or shortcut, such as Ctrl + S, Enter or Escape, or
 - **type** one line of text into a highlighted field, such as a web address, a search or a file name. The panel shows the exact text before you approve, and typing never presses Enter: that is its own approved step.
 
-Nothing happens until you approve it. The panel says exactly what it will do (“Approve to let CursorAI click "File"”); press **Approve** or **Ctrl + Alt + D** to go ahead, or **Ctrl + Alt + X** to stop. Clicking the control yourself counts too. After each action it takes a fresh screenshot to check the action worked before proposing the next.
+Nothing happens until you approve it. The panel says exactly what it will do (“Approve to let CursorAI click "File"”); press **Approve** or **Ctrl + Alt + D** to go ahead, or **Ctrl + Alt + X** to stop. Clicking the control yourself counts too.
+
+**Approve all** approves the action on offer and every later *ordinary* action in the same task. Each one is then shown for a moment (“About to click "New tab"”) before it happens, so you can read it and press **Ctrl + Alt + X**. Anything with an amber warning still stops and asks, and Approve all is never offered on those. That includes **Enter**, which can submit a form or send a message. It ends with the task: the next task asks again from the start. After each action it takes a fresh screenshot to check the action worked before proposing the next.
 
 Safety rules, applied in code whatever the model says:
 
@@ -145,7 +147,11 @@ Safety rules, applied in code whatever the model says:
 - **The walkthrough limits still apply:** at most 12 steps, and three identical steps in a row stop it.
 - **What CursorAI did is listed in the terminal at the end, never in the log file.**
 
-Windows blocks input from normal applications into elevated ones, such as an administrator prompt, without reporting it. CursorAI then sees the screen unchanged and stops after repeating itself.
+**Highlight accuracy.** Highlights snap to the exact bounds of the control Windows reports under them, when the application reports its controls. Chrome-based applications (Edge, Chrome, VS Code, other Electron apps) build that list only when asked and drop it when idle, so CursorAI asks as soon as the screenshot is taken, while the model is thinking, and asks once more if the list still looks empty. Measured 2026-12-04 once awake: VS Code 404 on-screen controls (1.9 s to read), Edge 71 (0.14 s). The read runs in the background, so the buddy no longer freezes on large windows. The log says which program was read and how many targets snapped.
+
+Nothing happens until you approve it. The panel says exactly what it will do (“Approve to let CursorAI click "File"”); press **Approve** or **Ctrl + Alt + D** to go ahead, or **Ctrl + Alt + X** to stop. Clicking the control yourself counts too.
+
+**Approve all** approves the action on offer and every later *ordinary* action in the same task. Each one is then shown for a moment (“About to click "New tab"”) before it happens, so you can read it and press **Ctrl + Alt + X**. Anything with an amber warning still stops and asks, and Approve all is never offered on those. That includes **Enter**, which can submit a form or send a message. It ends with the task: the next task asks again from the start., such as an administrator prompt, without reporting it. CursorAI then sees the screen unchanged and stops after repeating itself.
 
 ## Conversations and follow-ups
 

@@ -35,6 +35,18 @@
                            FontWeight="SemiBold"
                            HorizontalAlignment="Left" />
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="ApproveAllButton"
+                            Content="Approve all"
+                            Visibility="Collapsed"
+                            Padding="8,1,8,2"
+                            FontSize="10"
+                            Margin="0,0,6,0"
+                            Background="#1F5C46"
+                            Foreground="White"
+                            BorderBrush="#3DDC97"
+                            BorderThickness="1"
+                            ToolTip="Approve this and every later ordinary action in this task. Actions with a warning still ask."
+                            Click="ApproveAllButton_Click" />
                     <Button x:Name="ApproveButton"
                             Content="Approve"
                             Visibility="Collapsed"

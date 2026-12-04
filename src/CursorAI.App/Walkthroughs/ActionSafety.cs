@@ -142,10 +142,18 @@ internal static partial class ActionSafety
         const ushort W = 'W';
         const ushort Q = 'Q';
         const ushort Delete = 0x2E;
+        const ushort Enter = 0x0D;
 
         if (keys.Key == Delete)
         {
             return "it deletes";
+        }
+
+        // Enter submits forms and sends chat messages. It is also how an address is opened, so
+        // it is allowed, but always asked about: "Approve all" never presses it unseen.
+        if (keys.Key == Enter && !keys.HasModifier(KeyChord.Alt))
+        {
+            return "Enter may submit a form or send a message";
         }
 
         if ((keys.Key == F4 && keys.HasModifier(KeyChord.Alt))
