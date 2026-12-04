@@ -71,8 +71,13 @@ internal static class VisionPromptBuilder
         Actions you can propose:
         - click: click one visible control.
         - key: press one key or key combination, such as Ctrl+S, Enter, Tab or Escape.
-        You cannot type text or drag. When a step needs that, ask the user to do it themselves
-        and propose no action.
+        - type: click one text field and type a single line of text into it, such as a web
+          address, a search or a file name. Typing does not press Enter; propose that as its
+          own key step.
+        You cannot drag, and you never type passwords, PINs, payment card details, one-time
+        codes or other secrets: ask the user to type those themselves and propose no action.
+        When a step needs anything else you cannot do, ask the user to do it and propose no
+        action.
 
         How to answer:
         - Write one short sentence saying what you will do, naming the exact control as it
@@ -232,11 +237,13 @@ internal static class VisionPromptBuilder
             {"status":"step","action":{"type":"click"},"risk":"none","targets":[{"label":"<visible text>","box_2d":[ymin,xmin,ymax,xmax]}]}
             status is "step" for a step, "done" when the task is finished, and "stuck" when you
             cannot see how to continue. action is {"type":"click"} to click the first target,
-            {"type":"key","keys":"Ctrl+S"} to press keys, or null when the user must do the step
-            themselves. risk is "confirm" when the action would send, submit, post, buy, pay,
+            {"type":"key","keys":"Ctrl+S"} to press keys, {"type":"type","text":"gmail.com"} to
+            click the first target and type that text into it, or null when the user must do the
+            step themselves. risk is "confirm" when the action would send, submit, post, buy, pay,
             delete, install, uninstall, discard unsaved work, or change account or security
             settings, and "none" otherwise. For a click, targets holds the one control to click;
-            for any other step it holds the control the step is about, or []. Every box_2d is
+            for typing, the one text field to type into; for any other step, the control the step
+            is about, or []. Every box_2d is
             normalised to 0-1000 over the image height and width, in that order. Never mention
             the marker, the status, the risk or the coordinates in your sentence.
 

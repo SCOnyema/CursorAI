@@ -203,7 +203,7 @@ public class ActionProtocolTests
 
     [Theory]
     [InlineData("{\"status\":\"step\",\"action\":null,\"targets\":[]}")]
-    [InlineData("{\"status\":\"step\",\"action\":{\"type\":\"type\",\"text\":\"hi\"},\"targets\":[]}")]
+    [InlineData("{\"status\":\"step\",\"action\":{\"type\":\"drag\",\"to\":[1,2]},\"targets\":[]}")]
     [InlineData("{\"status\":\"step\",\"action\":{\"type\":\"key\"},\"targets\":[]}")]
     [InlineData("{\"status\":\"step\",\"action\":\"click\",\"targets\":[]}")]
     [InlineData("[]")]
@@ -213,7 +213,7 @@ public class ActionProtocolTests
     }
 
     [Fact]
-    public void TheActingPrompt_OffersOnlyClickAndKey_AndAsksForRisk()
+    public void TheActingPrompt_OffersClickKeyAndType_AndAsksForRisk()
     {
         VisionRequest request = new(
             "open a new window for me",
@@ -231,7 +231,9 @@ public class ActionProtocolTests
         string prompt = VisionPromptBuilder.Build(request);
 
         Assert.Contains("only once they approve", prompt);
-        Assert.Contains("You cannot type text or drag", prompt);
+        Assert.Contains("You cannot drag", prompt);
+        Assert.Contains("never type passwords", prompt);
+        Assert.Contains("{\"type\":\"type\",\"text\":", prompt);
         Assert.Contains("\"risk\"", prompt);
         Assert.Contains("1. I'll click File.", prompt);
         Assert.DoesNotContain("Never list several steps", prompt);
@@ -265,5 +267,100 @@ public class ActionProtocolTests
         }
 
         public Task WaitForUserAsync(WalkthroughStep step, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+}
+
+public class TypingSafetyTests
+{
+    private static readonly VisionTarget AddressBar = new("Address bar", new PhysicalScreenBounds(0, 0, 400, 30));
+
+    private static ActionAssessment Assess(string text, string instruction = "I'll type the address.", params VisionTarget[] targets) =>
+        ActionSafety.Assess(new ProposedAction(ActionKind.Type, Text: text), instruction, targets.Length == 0 ? [AddressBar] : targets);
+
+    [Fact]
+    public void TypingOneLineIntoAField_IsAllowed()
+    {
+        ActionAssessment verdict = Assess("gmail.com");
+
+        Assert.True(verdict.Allowed);
+        Assert.False(verdict.Risky);
+    }
+
+    [Fact]
+    public void TypingWithNoField_IsRefused()
+    {
+        Assert.False(ActionSafety.Assess(new ProposedAction(ActionKind.Type, Text: "hi"), "I'll type.", []).Allowed);
+    }
+
+    [Theory]
+    [InlineData("first line\nsecond line")]
+    [InlineData("hello\r")]
+    [InlineData("tab\there")]
+    public void LineBreaksAndControlCharacters_AreRefused_SoNothingIsSentByAccident(string text)
+    {
+        Assert.False(Assess(text).Allowed);
+    }
+
+    [Fact]
+    public void TextOverTheLengthLimit_IsRefused()
+    {
+        Assert.False(Assess(new string('a', ActionSafety.MaximumTypedLength + 1)).Allowed);
+        Assert.True(Assess(new string('a', ActionSafety.MaximumTypedLength)).Allowed);
+    }
+
+    [Theory]
+    [InlineData("Password")]
+    [InlineData("Enter your PIN")]
+    [InlineData("Card number")]
+    [InlineData("CVV")]
+    [InlineData("Verification code")]
+    public void SecretFields_AreRefused_WhateverTheModelSays(string label)
+    {
+        ActionAssessment verdict = Assess("anything", "I'll fill it in.", new VisionTarget(label, new PhysicalScreenBounds(0, 0, 200, 30)));
+
+        Assert.False(verdict.Allowed);
+        Assert.Contains("password", verdict.Reason);
+    }
+
+    [Fact]
+    public void AnInstructionAboutAPassword_IsRefusedEvenIfTheLabelIsBland()
+    {
+        Assert.False(Assess("hunter2", "I'll type your password into the box.").Allowed);
+    }
+
+    [Fact]
+    public void TypingIntoAMessageBox_ThatMentionsSending_CarriesAWarning()
+    {
+        ActionAssessment verdict = Assess("On my way", "I'll type your reply, then you can send it.");
+
+        Assert.True(verdict.Allowed);
+        Assert.True(verdict.Risky);
+    }
+
+    [Fact]
+    public void ATypeAction_IsReadExactlyAsWritten()
+    {
+        VisionTargetPayload payload = VisionTargetParser.TryParse(
+            "I'll type the address.\n" + GuidanceBlock.Marker
+            + "\n{\"status\":\"step\",\"action\":{\"type\":\"type\",\"text\":\" gmail.com\"},\"risk\":\"none\",\"targets\":[]}",
+            1000,
+            1000)!;
+
+        Assert.Equal(new ProposedAction(ActionKind.Type, Text: " gmail.com"), payload.Action);
+    }
+
+    [Theory]
+    [InlineData("{\"status\":\"step\",\"action\":{\"type\":\"type\"},\"targets\":[]}")]
+    [InlineData("{\"status\":\"step\",\"action\":{\"type\":\"type\",\"text\":\"\"},\"targets\":[]}")]
+    [InlineData("{\"status\":\"step\",\"action\":{\"type\":\"type\",\"text\":42},\"targets\":[]}")]
+    public void ATypeActionWithoutText_IsNone(string block)
+    {
+        Assert.Null(VisionTargetParser.TryParse($"x\n{GuidanceBlock.Marker}\n{block}", 1000, 1000)!.Action);
+    }
+
+    [Fact]
+    public void TheDisclosure_SaysTypingNeverGoesIntoPasswordFields()
+    {
+        Assert.Contains("never types into", PrivacyConsent.DisclosureText);
     }
 }

@@ -28,6 +28,17 @@ internal static partial class ActionSafety
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RiskyWords();
 
+    /// <summary>Fields CursorAI never types into, whoever asks: it must not handle secrets.</summary>
+    [GeneratedRegex(
+        @"\b(password|passcode|passphrase|pin|cvv|cvc|security code|card number|credit card|"
+        + @"debit card|expiry|expiration|social security|ssn|one-time|otp|verification code|"
+        + @"2fa|two-factor|authenticator|secret|private key|recovery code|seed phrase)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SecretFields();
+
+    /// <summary>Longest text CursorAI will type in one action.</summary>
+    internal const int MaximumTypedLength = 500;
+
     internal static ActionAssessment Assess(
         ProposedAction action,
         string instruction,
@@ -66,9 +77,50 @@ internal static partial class ActionSafety
 
                 return Verdict(action, wordReason ?? KeyReason(keys), keys);
 
+            case ActionKind.Type:
+                return AssessTyping(action, about, wordReason, targets);
+
             default:
                 return new(false, false, "CursorAI does not know how to do that");
         }
+    }
+
+    private static ActionAssessment AssessTyping(
+        ProposedAction action,
+        string about,
+        string? wordReason,
+        IReadOnlyList<VisionTarget> targets)
+    {
+        string text = action.Text ?? string.Empty;
+
+        if (targets.Count == 0)
+        {
+            return new(false, false, "there is no highlighted field to type into");
+        }
+
+        if (text.Length == 0)
+        {
+            return new(false, false, "there is nothing to type");
+        }
+
+        if (text.Length > MaximumTypedLength)
+        {
+            return new(false, false, $"it is longer than the {MaximumTypedLength} characters CursorAI types at once");
+        }
+
+        // A line break sends the message in most chat boxes and submits single-line forms, so
+        // typing never includes one; Enter is its own approved key step.
+        if (text.Any(char.IsControl))
+        {
+            return new(false, false, "it contains a line break or other control character; CursorAI types one line at a time");
+        }
+
+        if (SecretFields().Match(about) is { Success: true })
+        {
+            return new(false, false, "CursorAI never types into password, payment or verification-code fields");
+        }
+
+        return Verdict(action, wordReason, null);
     }
 
     private static ActionAssessment Verdict(ProposedAction action, string? reason, KeyChord? keys)

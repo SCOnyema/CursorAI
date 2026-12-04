@@ -128,14 +128,17 @@ A walkthrough sends a screenshot after each click on a highlight, not only on a 
 
 Ask CursorAI to do the task instead, as an instruction: “open adobe”, “close the window”, “can you open a new tab?”, “create a new folder for me”, or “do it for me”. Instructions starting with *open, close, click, start, launch, run, save, export, switch, go to, turn on/off, enable, disable, toggle, press, pin, minimise, maximise, quit* act directly. Verbs that more often ask about content (*make, find, change, add, show, create…*) act only with “for me”, so “make this paragraph shorter” stays an ordinary question. A plain question mark keeps it a question (“Open source licences: which one is this?”) unless it is a polite request (“could you close this window?”). It uses the same one-step-at-a-time loop as a walkthrough, but each step proposes an action:
 
-- **click** one highlighted control, or
-- **press** one key or shortcut, such as Ctrl + S, Enter or Escape.
+- **click** one highlighted control,
+- **press** one key or shortcut, such as Ctrl + S, Enter or Escape, or
+- **type** one line of text into a highlighted field, such as a web address, a search or a file name. The panel shows the exact text before you approve, and typing never presses Enter: that is its own approved step.
 
 Nothing happens until you approve it. The panel says exactly what it will do (“Approve to let CursorAI click "File"”); press **Approve** or **Ctrl + Alt + D** to go ahead, or **Ctrl + Alt + X** to stop. Clicking the control yourself counts too. After each action it takes a fresh screenshot to check the action worked before proposing the next.
 
 Safety rules, applied in code whatever the model says:
 
-- **Typing text and dragging are not supported yet.** Those steps are handed back to you, which also keeps CursorAI away from passwords and message bodies.
+- **Never into secrets.** CursorAI refuses to type into a field Windows marks as a password box, checked both before clicking and on whatever has the focus after the click, or into anything labelled or described as a password, PIN, card number, security or verification code, or recovery key. Those steps are handed back to you.
+- **One line at a time, at most 500 characters.** Text with a line break or other control character is refused, because a line break sends the message in most chat boxes.
+- **Dragging is not supported.** Those steps are handed back to you.
 - **Windows-key shortcuts are refused**, because they act on Windows itself rather than on the application. So are key names CursorAI does not recognise.
 - **Warnings for actions that are hard to undo.** Anything that looks like sending, posting, paying, buying, deleting, installing or uninstalling, signing out, or closing a window (Alt + F4, Ctrl + W, Ctrl + Q, Delete) is flagged in amber before you approve. The model's own risk flag can add a warning but never remove one.
 - **The target is checked just before acting.** A click is refused if CursorAI's own window, or a different program from the one under the spot when it was highlighted, now covers it. That allows taskbar targets, which belong to Windows Explorer rather than the application in front, and apps such as Edge and VS Code that run several processes. Keys are refused if a different application has come to the front. If you approved with the shortcut, CursorAI waits until you let go of Ctrl and Alt, so the click is not sent as Ctrl + Alt + click.

@@ -1442,7 +1442,12 @@ public partial class MainWindow : Window
             }
 
             string label = step.Targets.FirstOrDefault()?.Label is { Length: > 0 } named ? $"\"{named}\"" : "the highlighted control";
-            string what = action.Kind == ActionKind.Click ? $"click {label}" : $"press {verdict.Keys!.DisplayName}";
+            string what = action.Kind switch
+            {
+                ActionKind.Click => $"click {label}",
+                ActionKind.Type => $"type \"{action.Text}\" into {label}",
+                _ => $"press {verdict.Keys!.DisplayName}"
+            };
 
             activity.SetState(BuddyState.Guiding);
             owner._responsePanel.OfferApproval(
@@ -1477,17 +1482,20 @@ public partial class MainWindow : Window
                 return;
             }
 
-            if (action.Kind == ActionKind.Click && _onScreen.Count == 0)
+            if (action.Kind is ActionKind.Click or ActionKind.Type && _onScreen.Count == 0)
             {
-                await HandBackAsync(step, "I didn't click, because nothing was highlighted to click.", keys, cancellationToken);
+                await HandBackAsync(step, "I didn't do it, because nothing was highlighted.", keys, cancellationToken);
                 return;
             }
 
             owner._guidanceOverlay.HideGuidance();
             nint window = _frame?.ForegroundWindow.WindowHandle ?? 0;
-            string? problem = action.Kind == ActionKind.Click
-                ? InputInjector.Click(Centre(_onScreen[0]), _processAtTarget)
-                : InputInjector.Press(verdict.Keys!, window);
+            string? problem = action.Kind switch
+            {
+                ActionKind.Click => InputInjector.Click(Centre(_onScreen[0]), _processAtTarget),
+                ActionKind.Type => InputInjector.TypeInto(Centre(_onScreen[0]), _processAtTarget, action.Text!),
+                _ => InputInjector.Press(verdict.Keys!, window)
+            };
 
             if (problem is not null)
             {

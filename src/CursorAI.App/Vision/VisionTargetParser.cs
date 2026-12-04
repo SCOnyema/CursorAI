@@ -173,6 +173,13 @@ internal static class VisionTargetParser
                     && !string.IsNullOrWhiteSpace(keys.GetString())
                         ? new ProposedAction(ActionKind.Key, keys.GetString()!.Trim(), risky)
                         : null;
+            case "type":
+                // Not trimmed: the text is shown for approval and typed exactly as proposed.
+                return action.TryGetProperty("text", out JsonElement text)
+                    && text.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrEmpty(text.GetString())
+                        ? new ProposedAction(ActionKind.Type, FlaggedRisky: risky, Text: text.GetString())
+                        : null;
             default:
                 return null;
         }

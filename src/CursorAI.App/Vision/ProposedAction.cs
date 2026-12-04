@@ -7,7 +7,10 @@ public enum ActionKind
     Click,
 
     /// <summary>One key, or one key with modifiers, such as Ctrl+S.</summary>
-    Key
+    Key,
+
+    /// <summary>One line of text typed into the step's first target, after clicking it.</summary>
+    Type
 }
 
 /// <summary>
@@ -17,8 +20,13 @@ public enum ActionKind
 /// </summary>
 /// <param name="Kind">Click or key.</param>
 /// <param name="Keys">For <see cref="ActionKind.Key"/>, the keys as written, e.g. "Ctrl+Shift+N".</param>
+/// <param name="Text">For <see cref="ActionKind.Type"/>, the text to type, exactly as proposed.</param>
 /// <param name="FlaggedRisky">
 /// The model marked it as one to confirm with care: sending, paying, deleting and the like.
 /// Code applies its own checks too; this can only add a warning, never remove one.
 /// </param>
-public sealed record ProposedAction(ActionKind Kind, string? Keys = null, bool FlaggedRisky = false);
+public sealed record ProposedAction(
+    ActionKind Kind,
+    string? Keys = null,
+    bool FlaggedRisky = false,
+    string? Text = null);

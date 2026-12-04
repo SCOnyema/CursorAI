@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Windows.Automation;
 using CursorAI.App.Capture;
 
 namespace CursorAI.App.Walkthroughs;
@@ -87,6 +88,66 @@ internal static class InputInjector
         ];
 
         return Send(inputs);
+    }
+
+    /// <summary>
+    /// Clicks a text field and types one line into it, exactly as approved. Refuses if the
+    /// field, or whatever has the keyboard focus after the click, is a password box: Windows
+    /// marks those for accessibility, which catches them whatever their label says.
+    /// </summary>
+    /// <returns>Null on success, otherwise why nothing was typed.</returns>
+    internal static string? TypeInto(PhysicalScreenPoint point, uint expectedProcess, string text)
+    {
+        if (IsPasswordField(() => AutomationElement.FromPoint(new System.Windows.Point(point.X, point.Y))))
+        {
+            return "that is a password field, and CursorAI never types into those";
+        }
+
+        if (Click(point, expectedProcess) is { } problem)
+        {
+            return problem;
+        }
+
+        // Let the field take the focus before checking it and typing.
+        Thread.Sleep(150);
+
+        if (IsPasswordField(() => AutomationElement.FocusedElement))
+        {
+            return "the click put the cursor in a password field, and CursorAI never types into those";
+        }
+
+        if (ProcessOf(GetForegroundWindow()) is var front && !SameApplication(front, expectedProcess))
+        {
+            return "a different application took the focus, so the text would go to the wrong place";
+        }
+
+        List<Input> inputs = new(text.Length * 2);
+        foreach (char c in text)
+        {
+            // Unicode input types the character itself, whatever the keyboard layout.
+            inputs.Add(Unicode(c, up: false));
+            inputs.Add(Unicode(c, up: true));
+        }
+
+        return Send([.. inputs]);
+    }
+
+    /// <summary>
+    /// True when UI Automation reports a password field. An element that cannot be read counts
+    /// as not a password field: the label check has already run, and the user still approves.
+    /// </summary>
+    private static bool IsPasswordField(Func<AutomationElement?> find)
+    {
+        try
+        {
+            return find() is { } element && element.Current.IsPassword;
+        }
+        catch (Exception exception) when (exception is ElementNotAvailableException
+            or InvalidOperationException
+            or System.Runtime.InteropServices.COMException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -243,6 +304,20 @@ internal static class InputInjector
         }
     };
 
+    private static Input Unicode(char c, bool up) => new()
+    {
+        Type = InputKeyboard,
+        Data = new InputUnion
+        {
+            Keyboard = new KeyboardInput
+            {
+                ScanCode = c,
+                Flags = UnicodeKey | (up ? KeyUp : 0)
+            }
+        }
+    };
+
+    private const uint UnicodeKey = 0x0004;
     private const uint InputMouse = 0;
     private const uint InputKeyboard = 1;
     private const uint MouseLeftDown = 0x0002;
