@@ -91,6 +91,81 @@ internal static class InputInjector
     }
 
     /// <summary>
+    /// Turns the mouse wheel over a point, if the same application is still there as when the
+    /// target was shown. The cursor is moved there first, because the wheel scrolls whatever
+    /// is under the cursor.
+    /// </summary>
+    /// <param name="notches">Positive scrolls down, negative up.</param>
+    internal static string? Scroll(PhysicalScreenPoint point, uint expectedProcess, int notches)
+    {
+        if (CheckPointBelongsTo(point, expectedProcess) is { } problem)
+        {
+            return problem;
+        }
+
+        if (!SetCursorPos(point.X, point.Y))
+        {
+            return "Windows would not move the cursor there";
+        }
+
+        Thread.Sleep(40);
+        const int WheelDelta = 120;
+        Input wheel = new()
+        {
+            Type = InputMouse,
+            Data = new InputUnion
+            {
+                Mouse = new MouseInput { Flags = MouseWheel, MouseData = unchecked((uint)(-notches * WheelDelta)) }
+            }
+        };
+
+        return Send([wheel]);
+    }
+
+    /// <summary>
+    /// Whether Windows will refuse CursorAI's input to this process: it runs as administrator
+    /// and CursorAI does not. Windows blocks that input silently, so this is checked before an
+    /// action is offered rather than discovered by the screen not changing.
+    /// </summary>
+    internal static bool IsBlockedByElevation(uint processId)
+    {
+        if (processId == 0 || Environment.IsPrivilegedProcess)
+        {
+            return false;
+        }
+
+        nint process = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+        if (process == 0)
+        {
+            // Not even limited information: a protected system process, which also refuses input.
+            return Marshal.GetLastPInvokeError() == AccessDenied;
+        }
+
+        try
+        {
+            if (!OpenProcessToken(process, TokenQuery, out nint token))
+            {
+                // From a standard process, an administrator's token cannot be opened at all.
+                return Marshal.GetLastPInvokeError() == AccessDenied;
+            }
+
+            try
+            {
+                return GetTokenInformation(token, TokenElevationClass, out int elevated, sizeof(int), out _)
+                    && elevated != 0;
+            }
+            finally
+            {
+                CloseHandle(token);
+            }
+        }
+        finally
+        {
+            CloseHandle(process);
+        }
+    }
+
+    /// <summary>
     /// Clicks a text field and types one line into it, exactly as approved. Refuses if the
     /// field, or whatever has the keyboard focus after the click, is a password box: Windows
     /// marks those for accessibility, which catches them whatever their label says.
@@ -318,6 +393,26 @@ internal static class InputInjector
     };
 
     private const uint UnicodeKey = 0x0004;
+    private const uint MouseWheel = 0x0800;
+    private const uint ProcessQueryLimitedInformation = 0x1000;
+    private const uint TokenQuery = 0x0008;
+    private const int TokenElevationClass = 20;
+    private const int AccessDenied = 5;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern nint OpenProcess(uint access, bool inheritHandle, uint processId);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool OpenProcessToken(nint process, uint access, out nint token);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetTokenInformation(nint token, int informationClass, out int information, int length, out int returnLength);
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(nint handle);
     private const uint InputMouse = 0;
     private const uint InputKeyboard = 1;
     private const uint MouseLeftDown = 0x0002;

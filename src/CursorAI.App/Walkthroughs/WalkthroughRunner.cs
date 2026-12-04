@@ -84,8 +84,20 @@ internal static class WalkthroughRunner
             }
 
             string instruction = step.Instruction.Trim();
-            repeats = string.Equals(instruction, previous, StringComparison.OrdinalIgnoreCase) ? repeats + 1 : 1;
-            previous = instruction;
+
+            // Scrolling a long page is the same step several times over, by design; the step
+            // limit still bounds it.
+            if (step.Action?.Kind == ActionKind.Scroll)
+            {
+                previous = null;
+                repeats = 0;
+            }
+            else
+            {
+                repeats = string.Equals(instruction, previous, StringComparison.OrdinalIgnoreCase) ? repeats + 1 : 1;
+                previous = instruction;
+            }
+
             if (repeats >= MaximumRepeats)
             {
                 return WalkthroughOutcome.Repeating;

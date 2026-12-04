@@ -389,3 +389,94 @@ public class ApproveAllSafetyTests
         Assert.False(ActionSafety.Assess(new ProposedAction(ActionKind.Key, keys), "I'll press it.", []).Risky);
     }
 }
+
+public class ScrollAndElevationTests
+{
+    private static ProposedAction? ReadAction(string action) =>
+        VisionTargetParser.TryParse(
+            $"I'll scroll down.\n{GuidanceBlock.Marker}\n{{\"status\":\"step\",\"action\":{action},\"risk\":\"none\",\"targets\":[]}}",
+            1000,
+            1000)!.Action;
+
+    [Theory]
+    [InlineData("{\"type\":\"scroll\",\"direction\":\"down\",\"amount\":4}", 4)]
+    [InlineData("{\"type\":\"scroll\",\"direction\":\"up\",\"amount\":2}", -2)]
+    [InlineData("{\"type\":\"scroll\",\"direction\":\"down\"}", 3)]
+    [InlineData("{\"type\":\"scroll\",\"direction\":\"Down\",\"amount\":50}", 10)]
+    [InlineData("{\"type\":\"scroll\",\"direction\":\"up\",\"amount\":0}", -1)]
+    public void AScroll_IsReadWithItsDirection_AndHeldToTenNotches(string action, int expected)
+    {
+        Assert.Equal(new ProposedAction(ActionKind.Scroll, ScrollNotches: expected), ReadAction(action));
+    }
+
+    [Theory]
+    [InlineData("{\"type\":\"scroll\"}")]
+    [InlineData("{\"type\":\"scroll\",\"direction\":\"sideways\"}")]
+    public void AScrollWithoutAUsableDirection_IsNone(string action)
+    {
+        Assert.Null(ReadAction(action));
+    }
+
+    [Fact]
+    public void Scrolling_IsAllowedWithoutAWarning_ButNeedsAnArea()
+    {
+        VisionTarget page = new("Results list", new PhysicalScreenBounds(0, 0, 800, 600));
+        ProposedAction scroll = new(ActionKind.Scroll, ScrollNotches: 3);
+
+        ActionAssessment verdict = ActionSafety.Assess(scroll, "I'll scroll down the results.", [page]);
+
+        Assert.True(verdict.Allowed);
+        Assert.False(verdict.Risky);
+        Assert.False(ActionSafety.Assess(scroll, "I'll scroll down.", []).Allowed);
+    }
+
+    [Fact]
+    public async Task RepeatedScrolls_DoNotCountAsRepeatingSteps()
+    {
+        ProposedAction scroll = new(ActionKind.Scroll, ScrollNotches: 3);
+        WalkthroughStep scrollStep = new("I'll scroll down.", [], GuidanceStatus.Step, scroll);
+        Queue<WalkthroughStep> steps = new([scrollStep, scrollStep, scrollStep, scrollStep, new("Done.", [], GuidanceStatus.Done)]);
+
+        WalkthroughOutcome outcome = await WalkthroughRunner.RunAsync(
+            "find the settings for me",
+            new QueueHost(steps),
+            CancellationToken.None,
+            acting: true);
+
+        Assert.Equal(WalkthroughOutcome.Completed, outcome);
+    }
+
+    [Fact]
+    public void TheActingPrompt_OffersScrolling()
+    {
+        VisionRequest request = new(
+            "find it for me",
+            new byte[] { 1 },
+            1000,
+            1000,
+            DateTimeOffset.UnixEpoch,
+            new CapturedMonitorInfo(new PhysicalScreenBounds(0, 0, 1000, 1000), new PhysicalScreenBounds(0, 0, 1000, 1000), true),
+            new PhysicalScreenPoint(1, 1),
+            new PhysicalScreenPoint(1, 1),
+            new ForegroundWindowInfo(1, "Editor", "editor"),
+            requestsTargets: true,
+            walkthrough: new WalkthroughContext("find it for me", [], Acting: true));
+
+        Assert.Contains("{\"type\":\"scroll\",\"direction\":\"down\",\"amount\":3}", VisionPromptBuilder.Build(request));
+    }
+
+    [Fact]
+    public void CursorAIsOwnProcess_IsNeverReportedAsBlocked()
+    {
+        Assert.False(InputInjector.IsBlockedByElevation((uint)Environment.ProcessId));
+        Assert.False(InputInjector.IsBlockedByElevation(0));
+    }
+
+    private sealed class QueueHost(Queue<WalkthroughStep> steps) : IWalkthroughHost
+    {
+        public Task<WalkthroughStep> RunStepAsync(WalkthroughContext context, CancellationToken cancellationToken) =>
+            Task.FromResult(steps.Dequeue());
+
+        public Task WaitForUserAsync(WalkthroughStep step, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+}

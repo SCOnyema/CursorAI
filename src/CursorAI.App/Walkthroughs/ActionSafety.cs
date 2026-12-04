@@ -80,6 +80,17 @@ internal static partial class ActionSafety
             case ActionKind.Type:
                 return AssessTyping(action, about, wordReason, targets);
 
+            // Scrolling changes nothing but the view, so it carries no warning of its own.
+            case ActionKind.Scroll:
+                if (targets.Count == 0)
+                {
+                    return new(false, false, "there is no highlighted area to scroll");
+                }
+
+                return action.ScrollNotches == 0
+                    ? new(false, false, "it does not say which way to scroll")
+                    : new(true, false, null);
+
             default:
                 return new(false, false, "CursorAI does not know how to do that");
         }

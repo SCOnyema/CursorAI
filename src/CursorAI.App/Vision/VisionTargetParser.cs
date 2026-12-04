@@ -144,6 +144,44 @@ internal static class VisionTargetParser
         return new VisionTargetPayload(answer, parsed, status, action);
     }
 
+    /// <summary>Most wheel notches one scroll action may turn.</summary>
+    internal const int MaximumScrollNotches = 10;
+
+    /// <summary>
+    /// Reads a scroll: a direction, and a number of notches that defaults to 3 and is held to
+    /// 1-10, so one approved scroll cannot fling a page to its end.
+    /// </summary>
+    private static ProposedAction? ReadScroll(JsonElement action, bool risky)
+    {
+        if (!action.TryGetProperty("direction", out JsonElement direction)
+            || direction.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        int sign = direction.GetString()?.Trim().ToLowerInvariant() switch
+        {
+            "down" => 1,
+            "up" => -1,
+            _ => 0
+        };
+        if (sign == 0)
+        {
+            return null;
+        }
+
+        int notches = action.TryGetProperty("amount", out JsonElement amount)
+            && amount.ValueKind == JsonValueKind.Number
+            && amount.TryGetInt32(out int requested)
+                ? requested
+                : 3;
+
+        return new ProposedAction(
+            ActionKind.Scroll,
+            FlaggedRisky: risky,
+            ScrollNotches: sign * Math.Clamp(notches, 1, MaximumScrollNotches));
+    }
+
     /// <summary>
     /// Reads a proposed action. Anything malformed is null, which leaves the step for the user
     /// to do by hand: an action CursorAI is unsure of must never be guessed into one it performs.
@@ -173,6 +211,8 @@ internal static class VisionTargetParser
                     && !string.IsNullOrWhiteSpace(keys.GetString())
                         ? new ProposedAction(ActionKind.Key, keys.GetString()!.Trim(), risky)
                         : null;
+            case "scroll":
+                return ReadScroll(action, risky);
             case "type":
                 // Not trimmed: the text is shown for approval and typed exactly as proposed.
                 return action.TryGetProperty("text", out JsonElement text)

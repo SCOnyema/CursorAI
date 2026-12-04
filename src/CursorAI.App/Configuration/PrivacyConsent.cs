@@ -60,7 +60,7 @@ public static class PrivacyConsent
         + "for you (\"open settings for me\"), it sends a new screenshot after each step: when "
         + "you click a highlighted control, approve an action, or press Describe. This continues "
         + "until the task is done, you stop it, or 12 steps have been sent. CursorAI clicks, "
-        + "presses keys or types only after you approve each action, and never types into "
+        + "presses keys, types or scrolls only after you approve each action, and never types into "
         + "password or payment fields."
         + Environment.NewLine + Environment.NewLine
         + "That screenshot may contain anything visible at the time, including messages, "

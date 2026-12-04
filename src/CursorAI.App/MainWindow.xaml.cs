@@ -1135,13 +1135,14 @@ public partial class MainWindow : Window
         CancellationToken cancellationToken,
         WalkthroughContext? walkthrough = null,
         string? panelNote = null,
-        Action<IReadOnlyList<VisionTarget>>? onGuidanceShown = null)
+        Action<IReadOnlyList<VisionTarget>>? onGuidanceShown = null,
+        bool speak = true)
     {
         // Wake the application's accessibility tree now, while the model is thinking, so the
         // highlight can snap to real control bounds when the answer arrives.
         _uiElements.Prime(frame.ForegroundWindow.WindowHandle);
 
-        StreamingSpeech? speech = CreateStreamingSpeech(activity, cancellationToken);
+        StreamingSpeech? speech = speak ? CreateStreamingSpeech(activity, cancellationToken) : null;
         SpeakableTextFilter filter = new();
         StringBuilder shown = new();
 
@@ -1211,6 +1212,11 @@ public partial class MainWindow : Window
         IReadOnlyList<VisionTarget> drawn = await ShowGuidance(activity, frame, result, persistent: walkthrough is not null);
         timeline.Mark(TurnStage.GuidanceShown);
         onGuidanceShown?.Invoke(drawn);
+
+        if (!speak)
+        {
+            return result;
+        }
 
         if (speech is null)
         {
@@ -1427,7 +1433,10 @@ public partial class MainWindow : Window
                         cancellationToken,
                         context,
                         note,
-                        targets => WatchFor(frame, targets, cancellationToken))
+                        targets => WatchFor(frame, targets, cancellationToken),
+                        // A task's steps are shown, not spoken: the panel already says what will
+                        // happen, and speaking each sentence held up the approval by seconds.
+                        speak: !acting)
                     ?? throw new OperationCanceledException("CursorAI is shutting down.");
 
                 GuidanceStatus status = result.Status ?? GuidanceStatus.Step;
@@ -1436,6 +1445,12 @@ public partial class MainWindow : Window
                     owner._responsePanel.ShowAnswer(
                         result.ResponseText,
                         status == GuidanceStatus.Done ? "walkthrough finished" : "walkthrough stopped");
+
+                    // How a task ended is still worth hearing.
+                    if (acting)
+                    {
+                        await owner.SpeakResponseAsync(activity, result, cancellationToken);
+                    }
                 }
 
                 StepsShown = number;
@@ -1478,11 +1493,29 @@ public partial class MainWindow : Window
                 return;
             }
 
+            // Windows silently drops input sent to an administrator's window from a standard
+            // process, so say so now rather than ask for approval and then do nothing.
+            uint targetProcess = action.Kind == ActionKind.Key
+                ? InputInjector.ProcessOfWindow(_frame?.ForegroundWindow.WindowHandle ?? 0)
+                : _processAtTarget;
+            if (InputInjector.IsBlockedByElevation(targetProcess))
+            {
+                Console.WriteLine("Task: the target runs as administrator; step handed back to the user.");
+                await HandBackAsync(
+                    step,
+                    "That window is running as administrator, and Windows does not let CursorAI send it "
+                    + "clicks or keys unless CursorAI is also run as administrator.",
+                    keys,
+                    cancellationToken);
+                return;
+            }
+
             string label = step.Targets.FirstOrDefault()?.Label is { Length: > 0 } named ? $"\"{named}\"" : "the highlighted control";
             string what = action.Kind switch
             {
                 ActionKind.Click => $"click {label}",
                 ActionKind.Type => $"type \"{action.Text}\" into {label}",
+                ActionKind.Scroll => $"scroll {(action.ScrollNotches > 0 ? "down" : "up")} {Math.Abs(action.ScrollNotches)} notch(es) over {label}",
                 _ => $"press {verdict.Keys!.DisplayName}"
             };
 
@@ -1532,7 +1565,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            if (action.Kind is ActionKind.Click or ActionKind.Type && _onScreen.Count == 0)
+            if (action.Kind is ActionKind.Click or ActionKind.Type or ActionKind.Scroll && _onScreen.Count == 0)
             {
                 await HandBackAsync(step, "I didn't do it, because nothing was highlighted.", keys, cancellationToken);
                 return;
@@ -1544,6 +1577,7 @@ public partial class MainWindow : Window
             {
                 ActionKind.Click => InputInjector.Click(Centre(_onScreen[0]), _processAtTarget),
                 ActionKind.Type => InputInjector.TypeInto(Centre(_onScreen[0]), _processAtTarget, action.Text!),
+                ActionKind.Scroll => InputInjector.Scroll(Centre(_onScreen[0]), _processAtTarget, action.ScrollNotches),
                 _ => InputInjector.Press(verdict.Keys!, window)
             };
 
