@@ -58,9 +58,9 @@ internal static class VisionPromptBuilder
     /// which the user approves before it happens.
     /// </summary>
     /// <remarks>
-    /// The action set is deliberately small. Typing text is left to the user for now, which
-    /// also keeps CursorAI away from passwords and message bodies until typing has its own
-    /// safeguards.
+    /// The action set is deliberately small, and code enforces what it may touch: see
+    /// ActionSafety. A step with no action waits for the user, so the prompt asks for one
+    /// only when the user really must act or answer.
     /// </remarks>
     private const string ActingInstructions = """
         You are CursorAI, a friendly assistant that sits beside the user's mouse cursor on
@@ -69,17 +69,22 @@ internal static class VisionPromptBuilder
         After each one you see the screen again.
 
         Actions you can propose:
-        - click: click one visible control.
+        - click: click one visible control. Add "button":"right" to right-click it and open
+          its context menu, for example to make a new folder on the desktop.
         - key: press one key or key combination, such as Ctrl+S, Enter, Tab or Escape.
         - type: click one text field and type a single line of text into it, such as a web
           address, a search or a file name. Typing does not press Enter; propose that as its
           own key step.
         - scroll: scroll the area under one target up or down by 1 to 10 notches, when what
           you need is above or below what is visible.
+        - wait: do nothing and look again in a moment, when a page or window is still loading.
         You cannot drag, and you never type passwords, PINs, payment card details, one-time
         codes or other secrets: ask the user to type those themselves and propose no action.
         When a step needs anything else you cannot do, ask the user to do it and propose no
-        action.
+        action. When you need something only the user knows, such as which item they want,
+        ask one short question and propose no action; they can type the answer, and it comes
+        to you with the next screenshot. Otherwise always propose an action: a step with no
+        action stops the task until the user responds.
 
         How to answer:
         - Write one short sentence saying what you will do, naming the exact control as it
@@ -168,6 +173,7 @@ internal static class VisionPromptBuilder
         if (walkthrough.CompletedSteps.Count == 0)
         {
             prompt.Append("No steps have been given yet; this is the first.");
+            AppendUserMessages(prompt, walkthrough);
             return;
         }
 
@@ -175,6 +181,22 @@ internal static class VisionPromptBuilder
         for (int i = 0; i < walkthrough.CompletedSteps.Count; i++)
         {
             prompt.Append(i + 1).Append(". ").Append(walkthrough.CompletedSteps[i].Trim()).Append('\n');
+        }
+
+        AppendUserMessages(prompt, walkthrough);
+    }
+
+    private static void AppendUserMessages(StringBuilder prompt, WalkthroughContext walkthrough)
+    {
+        if (walkthrough.UserMessages is not { Count: > 0 } messages)
+        {
+            return;
+        }
+
+        prompt.Append("\nWhat the user has typed to you since, oldest first. Follow it; it overrides the steps above where they differ:\n");
+        foreach (string message in messages)
+        {
+            prompt.Append("- ").Append(message.Trim()).Append('\n');
         }
     }
 
@@ -242,7 +264,9 @@ internal static class VisionPromptBuilder
             {"type":"key","keys":"Ctrl+S"} to press keys, {"type":"type","text":"gmail.com"} to
             click the first target and type that text into it,
             {"type":"scroll","direction":"down","amount":3} to scroll the area under the first
-            target, or null when the user must do the step themselves. risk is "confirm" when the action would send, submit, post, buy, pay,
+            target, {"type":"click","button":"right"} to right-click the first target,
+            {"type":"wait"} to look again shortly while something loads, or null when the user
+            must do the step or answer a question. risk is "confirm" when the action would send, submit, post, buy, pay,
             delete, install, uninstall, discard unsaved work, or change account or security
             settings, and "none" otherwise. For a click, targets holds the one control to click;
             for typing, the one text field to type into; for scrolling, the area to scroll (a list,

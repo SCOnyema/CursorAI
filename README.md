@@ -126,12 +126,13 @@ A walkthrough sends a screenshot after each click on a highlight, not only on a 
 
 ## Doing tasks for you
 
-Ask CursorAI to do the task instead, as an instruction: “open adobe”, “close the window”, “can you open a new tab?”, “create a new folder for me”, or “do it for me”. Instructions starting with *open, close, click, start, launch, run, save, export, switch, go to, turn on/off, enable, disable, toggle, press, pin, minimise, maximise, quit* act directly. Verbs that more often ask about content (*make, find, change, add, show, create…*) act only with “for me”, so “make this paragraph shorter” stays an ordinary question. A plain question mark keeps it a question (“Open source licences: which one is this?”) unless it is a polite request (“could you close this window?”). It uses the same one-step-at-a-time loop as a walkthrough, but each step proposes an action:
+Ask CursorAI to do the task instead, as an instruction: “open adobe”, “close the window”, “can you open a new tab?”, “create a new folder for me”, or “do it for me”. Instructions starting with *open, close, click, start, launch, run, save, export, switch, go to, turn on/off, enable, disable, toggle, press, pin, minimise, maximise, quit* act directly. Verbs that more often ask about content (*make, find, change, add, show, create…*) act only with “for me”, so “make this paragraph shorter” stays an ordinary question, except when they make something new: “create a new folder on my desktop” acts. A plain question mark keeps it a question (“Open source licences: which one is this?”) unless it is a polite request (“could you close this window?”). It uses the same one-step-at-a-time loop as a walkthrough, but each step proposes an action:
 
-- **click** one highlighted control,
+- **click** or **right-click** one highlighted control (right-click opens context menus, such as the desktop's *New › Folder*),
 - **press** one key or shortcut, such as Ctrl + S, Enter or Escape, or
 - **type** one line of text into a highlighted field, such as a web address, a search or a file name. The panel shows the exact text before you approve, and typing never presses Enter: that is its own approved step, or
-- **scroll** up or down over a highlighted area, at most 10 notches at a time. Scrolling only changes the view, so it carries no warning, and repeated scrolls do not count as repeating steps.
+- **scroll** up or down over a highlighted area, at most 10 notches at a time. Scrolling only changes the view, so it carries no warning, and repeated scrolls do not count as repeating steps, or
+- **wait** two seconds and look again, while a page or window is still loading. That needs no approval.
 
 Nothing happens until you approve it. The panel says exactly what it will do (“Approve to let CursorAI click "File"”); press **Approve** or **Ctrl + Alt + D** to go ahead, or **Ctrl + Alt + X** to stop. Clicking the control yourself counts too.
 
@@ -150,7 +151,9 @@ Safety rules, applied in code whatever the model says:
 
 **Highlight accuracy.** Highlights snap to the exact bounds of the control Windows reports under them, when the application reports its controls. Chrome-based applications (Edge, Chrome, VS Code, other Electron apps) build that list only when asked and drop it when idle, so CursorAI asks as soon as the screenshot is taken, while the model is thinking, and asks once more if the list still looks empty. Measured 2026-12-04 once awake: VS Code 404 on-screen controls (1.9 s to read), Edge 71 (0.14 s). The read runs in the background, so the buddy no longer freezes on large windows. The log says which program was read and how many targets snapped.
 
-**Tasks are quiet until the end.** In a task each step's sentence is shown in the panel but not spoken, so a step takes as long as the model and the action, not as long as reading it aloud. The final result, done or stuck, is spoken.
+**Tasks are quiet until the end.** In a task each step's sentence is shown in the panel but not spoken, so a step takes as long as the model and the action, not as long as reading it aloud. The final result, done or stuck, is spoken, and so is any step that needs you.
+
+**Your turn, and talking to a task.** When the model needs you, to answer a question (“Which size do you want?”) or to do something it may not (a password), the panel says *Your turn* and reads the step aloud. Type into the panel while a task runs and your message goes to the task: any action on offer is dropped, not performed, and the next step is worked out with your message, which is sent with every later step. Typing *stop* or *cancel* stops the task. Typing a new task (“open settings”) stops this one and starts that.
 
 **Administrator windows are handed back up front.** Windows does not let an ordinary program send clicks or keys to a window running as administrator, and it drops them without saying so. CursorAI checks before offering approval and, if the target window is elevated and CursorAI is not, hands the step back with that explanation instead of acting and then seeing nothing change.
 

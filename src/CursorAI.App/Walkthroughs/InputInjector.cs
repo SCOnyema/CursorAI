@@ -65,8 +65,9 @@ internal static class InputInjector
     /// The process that was under the point when the target was shown. Not simply the
     /// application in front: a target on the taskbar belongs to Windows Explorer.
     /// </param>
+    /// <param name="right">The secondary button, which opens a context menu.</param>
     /// <returns>Null on success, otherwise why nothing was clicked.</returns>
-    internal static string? Click(PhysicalScreenPoint point, uint expectedProcess)
+    internal static string? Click(PhysicalScreenPoint point, uint expectedProcess, bool right = false)
     {
         if (CheckPointBelongsTo(point, expectedProcess) is { } problem)
         {
@@ -81,11 +82,11 @@ internal static class InputInjector
         // Some controls only arm on hover; give them a moment to see the cursor arrive.
         Thread.Sleep(40);
 
-        Input[] inputs =
-        [
-            Mouse(MouseLeftDown),
-            Mouse(MouseLeftUp),
-        ];
+        // Logical buttons: SendInput's left and right follow the user's swapped-buttons
+        // setting, as a physical click would.
+        Input[] inputs = right
+            ? [Mouse(MouseRightDown), Mouse(MouseRightUp)]
+            : [Mouse(MouseLeftDown), Mouse(MouseLeftUp)];
 
         return Send(inputs);
     }
@@ -417,6 +418,8 @@ internal static class InputInjector
     private const uint InputKeyboard = 1;
     private const uint MouseLeftDown = 0x0002;
     private const uint MouseLeftUp = 0x0004;
+    private const uint MouseRightDown = 0x0008;
+    private const uint MouseRightUp = 0x0010;
     private const uint KeyUp = 0x0002;
     private const uint ExtendedKey = 0x0001;
 

@@ -48,6 +48,9 @@ public partial class MainWindow : Window
     /// and stopped.
     /// </summary>
     private static readonly TimeSpan AutoApprovedPause = TimeSpan.FromMilliseconds(1200);
+
+    /// <summary>How long a task waits before looking again when the model asked to wait.</summary>
+    private static readonly TimeSpan TaskWaitPause = TimeSpan.FromMilliseconds(2000);
     private static readonly TimeSpan TrackingInterval = TimeSpan.FromMilliseconds(16);
 
     /// <summary>
@@ -752,6 +755,33 @@ public partial class MainWindow : Window
             return;
         }
 
+        // While a task or walkthrough runs, typing talks to it. It used to be dropped because
+        // the task held the buddy, which looked like CursorAI ignoring the user.
+        if (_walkthrough is { } running)
+        {
+            if (WalkthroughIntent.IsStopRequest(question))
+            {
+                HotkeyService_StopHotkeyPressed(this, EventArgs.Empty);
+                return;
+            }
+
+            if (WalkthroughIntent.Classify(question) is null)
+            {
+                FileLog.WriteConsoleOnly($"Typed during the task: {question}");
+                running.Reply(question);
+                return;
+            }
+
+            // A new task replaces the one in progress.
+            Console.WriteLine("A new task was typed; stopping the current one first.");
+            CancelActiveRequest();
+            if (!await WaitUntilIdleAsync())
+            {
+                Console.WriteLine("The previous task did not stop in time; new task not started.");
+                return;
+            }
+        }
+
         if (!CanSendScreen())
         {
             return;
@@ -1277,6 +1307,22 @@ public partial class MainWindow : Window
         await synthesizer.SpeakAsync(spoken, cancellationToken);
     }
 
+    /// <summary>Waits briefly for a cancelled turn to let go of the buddy.</summary>
+    private async Task<bool> WaitUntilIdleAsync()
+    {
+        for (int attempt = 0; attempt < 50; attempt++)
+        {
+            if (_walkthrough is null && _visionCancellationSource is null)
+            {
+                return true;
+            }
+
+            await Task.Delay(100);
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Leads the user through a task one step at a time: highlight a control, wait for them to
     /// use it, look at the screen again. Runs inside the turn that asked for it, so it owns the
@@ -1355,8 +1401,27 @@ public partial class MainWindow : Window
         private CapturedFrame? _frame;
         private IReadOnlyList<PhysicalScreenBounds> _onScreen = [];
         private uint _processAtTarget;
+        private VisionResult? _lastResult;
+
+        /// <summary>What the user typed during the task, sent with every later step.</summary>
+        private readonly List<string> _messages = [];
+
+        /// <summary>Completes when the user types something, which ends the current wait.</summary>
+        private TaskCompletionSource _reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         internal int StepsShown { get; private set; }
+
+        /// <summary>
+        /// Something the user typed while the task runs: an answer to its question or a
+        /// correction. Any action on offer is dropped, not performed, and the next step is
+        /// worked out with the message.
+        /// </summary>
+        internal void Reply(string message)
+        {
+            _messages.Add(message.Trim());
+            Console.WriteLine("Walkthrough: your message goes with the next step.");
+            _reply.TrySetResult();
+        }
 
         /// <summary>
         /// Set by "Approve all": later ordinary actions in this task go ahead without asking.
@@ -1403,6 +1468,14 @@ public partial class MainWindow : Window
             CancellationToken cancellationToken)
         {
             int number = context.CompletedSteps.Count + 1;
+
+            // A message typed from here on ends this step's wait; earlier ones are in the context.
+            _reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (_messages.Count > 0)
+            {
+                context = context with { UserMessages = [.. _messages] };
+            }
+
             TurnTimeline timeline = owner.BeginTimeline("walkthrough_step");
             timeline.Set("step", number);
             Stopwatch elapsed = Stopwatch.StartNew();
@@ -1418,7 +1491,7 @@ public partial class MainWindow : Window
                 HotkeyConfiguration keys = HotkeyConfiguration.FromEnvironment();
                 string note = acting
                     ? $"Step {number} of up to {WalkthroughRunner.DefaultMaximumSteps}. "
-                        + $"{keys.Stop.DisplayName} stops at any time."
+                        + $"Type below to tell it something; {keys.Stop.DisplayName} stops."
                     : $"Walkthrough step {number} of up to {WalkthroughRunner.DefaultMaximumSteps}: "
                         + $"click the highlight, or press {keys.Vision.DisplayName} once you've done it. "
                         + $"{keys.Stop.DisplayName} stops.";
@@ -1438,6 +1511,7 @@ public partial class MainWindow : Window
                         // happen, and speaking each sentence held up the approval by seconds.
                         speak: !acting)
                     ?? throw new OperationCanceledException("CursorAI is shutting down.");
+                _lastResult = result;
 
                 GuidanceStatus status = result.Status ?? GuidanceStatus.Step;
                 if (status != GuidanceStatus.Step)
@@ -1472,10 +1546,54 @@ public partial class MainWindow : Window
             }
         }
 
-        public Task WaitForUserAsync(WalkthroughStep step, CancellationToken cancellationToken) =>
-            acting && step.Action is { } action
-                ? ActAsync(step, action, cancellationToken)
-                : WaitForUserToActAsync(cancellationToken);
+        public async Task WaitForUserAsync(WalkthroughStep step, CancellationToken cancellationToken)
+        {
+            if (!acting)
+            {
+                await WaitForUserToActAsync(cancellationToken);
+                return;
+            }
+
+            switch (step.Action)
+            {
+                case { Kind: ActionKind.Wait }:
+                    // Still loading: look again shortly, unless the user says something first.
+                    Console.WriteLine("Task: waiting for the screen to finish changing.");
+                    StopWatching();
+                    owner._guidanceOverlay.HideGuidance();
+                    await Task.WhenAny(Task.Delay(TaskWaitPause, cancellationToken), _reply.Task);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return;
+
+                case { } action:
+                    await ActAsync(step, action, cancellationToken);
+                    return;
+
+                default:
+                    // The model needs the user: to answer a question or do the step. Until now
+                    // this waited in silence, which looked like the task had hung.
+                    await YourTurnAsync(step, cancellationToken);
+                    return;
+            }
+        }
+
+        private async Task YourTurnAsync(WalkthroughStep step, CancellationToken cancellationToken)
+        {
+            Console.WriteLine(
+                $"Task: step {StepsShown} needs you ({step.Targets.Count} highlighted); waiting for you to act or reply.");
+            HotkeyConfiguration keys = HotkeyConfiguration.FromEnvironment();
+            owner._responsePanel.ShowAnswer(
+                step.Instruction,
+                $"Your turn: do this and press {keys.Vision.DisplayName}, or type your answer below. "
+                + $"{keys.Stop.DisplayName} stops.");
+
+            if (_lastResult is { } result)
+            {
+                await owner.SpeakResponseAsync(activity, result, cancellationToken);
+            }
+
+            await WaitForUserToActAsync(cancellationToken);
+        }
 
         /// <summary>
         /// Offers the proposed action for approval and performs it once approved. Whatever
@@ -1516,6 +1634,7 @@ public partial class MainWindow : Window
                 ActionKind.Click => $"click {label}",
                 ActionKind.Type => $"type \"{action.Text}\" into {label}",
                 ActionKind.Scroll => $"scroll {(action.ScrollNotches > 0 ? "down" : "up")} {Math.Abs(action.ScrollNotches)} notch(es) over {label}",
+                ActionKind.RightClick => $"right-click {label}",
                 _ => $"press {verdict.Keys!.DisplayName}"
             };
 
@@ -1527,7 +1646,13 @@ public partial class MainWindow : Window
             {
                 StopWatching();
                 owner._responsePanel.ShowAutoApproved(what, keys.Stop.DisplayName);
-                await Task.Delay(AutoApprovedPause, cancellationToken);
+                await Task.WhenAny(Task.Delay(AutoApprovedPause, cancellationToken), _reply.Task);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_reply.Task.IsCompleted)
+                {
+                    Console.WriteLine("Task: you typed a message, so the action was not performed.");
+                    return;
+                }
             }
             else
             {
@@ -1543,7 +1668,7 @@ public partial class MainWindow : Window
                 Task answered;
                 try
                 {
-                    answered = await Task.WhenAny(userClicked, approve.Task).WaitAsync(cancellationToken);
+                    answered = await Task.WhenAny(userClicked, approve.Task, _reply.Task).WaitAsync(cancellationToken);
                 }
                 finally
                 {
@@ -1557,6 +1682,12 @@ public partial class MainWindow : Window
                     await SettleAsync(cancellationToken);
                     return;
                 }
+
+                if (answered == _reply.Task)
+                {
+                    Console.WriteLine("Task: you typed a message, so the action was not performed.");
+                    return;
+                }
             }
 
             if (!await InputInjector.WaitForModifiersReleasedAsync(cancellationToken))
@@ -1565,7 +1696,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            if (action.Kind is ActionKind.Click or ActionKind.Type or ActionKind.Scroll && _onScreen.Count == 0)
+            if (action.Kind is ActionKind.Click or ActionKind.RightClick or ActionKind.Type or ActionKind.Scroll && _onScreen.Count == 0)
             {
                 await HandBackAsync(step, "I didn't do it, because nothing was highlighted.", keys, cancellationToken);
                 return;
@@ -1576,6 +1707,7 @@ public partial class MainWindow : Window
             string? problem = action.Kind switch
             {
                 ActionKind.Click => InputInjector.Click(Centre(_onScreen[0]), _processAtTarget),
+                ActionKind.RightClick => InputInjector.Click(Centre(_onScreen[0]), _processAtTarget, right: true),
                 ActionKind.Type => InputInjector.TypeInto(Centre(_onScreen[0]), _processAtTarget, action.Text!),
                 ActionKind.Scroll => InputInjector.Scroll(Centre(_onScreen[0]), _processAtTarget, action.ScrollNotches),
                 _ => InputInjector.Press(verdict.Keys!, window)
@@ -1633,7 +1765,7 @@ public partial class MainWindow : Window
 
             try
             {
-                await Task.WhenAny(click, advance.Task).WaitAsync(cancellationToken);
+                await Task.WhenAny(click, advance.Task, _reply.Task).WaitAsync(cancellationToken);
             }
             finally
             {

@@ -204,7 +204,12 @@ internal static class VisionTargetParser
         switch (type.GetString()?.Trim().ToLowerInvariant())
         {
             case "click":
-                return new ProposedAction(ActionKind.Click, FlaggedRisky: risky);
+                bool right = action.TryGetProperty("button", out JsonElement button)
+                    && button.ValueKind == JsonValueKind.String
+                    && string.Equals(button.GetString()?.Trim(), "right", StringComparison.OrdinalIgnoreCase);
+                return new ProposedAction(right ? ActionKind.RightClick : ActionKind.Click, FlaggedRisky: risky);
+            case "wait":
+                return new ProposedAction(ActionKind.Wait);
             case "key":
                 return action.TryGetProperty("keys", out JsonElement keys)
                     && keys.ValueKind == JsonValueKind.String

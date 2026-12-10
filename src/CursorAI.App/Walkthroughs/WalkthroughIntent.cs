@@ -109,9 +109,30 @@ internal static class WalkthroughIntent
             return WalkthroughKind.Act;
         }
 
+        // "Create a new folder on my desktop" makes a thing on screen, not text: something new
+        // to create is an instruction even without "for me".
+        if (!isQuestion && NewThingOpeners.Any(opener => text.StartsWith(opener, StringComparison.Ordinal)))
+        {
+            return WalkthroughKind.Act;
+        }
+
         bool endsForMe = text.EndsWith(" for me", StringComparison.Ordinal);
         return endsForMe && ForMeVerbs.Any(verb => OpensWith(text, verb)) ? WalkthroughKind.Act : null;
     }
+
+    private static readonly string[] NewThingOpeners =
+    [
+        "create a new ", "create new ", "make a new ", "make new ", "add a new ", "add new ",
+    ];
+
+    private static readonly string[] StopWords =
+    [
+        "stop", "cancel", "stop it", "stop the task", "cancel the task", "never mind", "nevermind", "abort",
+    ];
+
+    /// <summary>A typed "stop" or "cancel" while a task runs: the same as the Stop shortcut.</summary>
+    internal static bool IsStopRequest(string? message) =>
+        !string.IsNullOrWhiteSpace(message) && StopWords.Contains(Normalise(message), StringComparer.Ordinal);
 
     /// <summary>The verb followed by something to act on; a bare "open" is not a request.</summary>
     private static bool OpensWith(string text, string verb) =>

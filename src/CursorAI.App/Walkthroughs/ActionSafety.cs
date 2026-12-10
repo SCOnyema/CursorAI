@@ -53,7 +53,7 @@ internal static partial class ActionSafety
 
         switch (action.Kind)
         {
-            case ActionKind.Click:
+            case ActionKind.Click or ActionKind.RightClick:
                 if (targets.Count == 0)
                 {
                     return new(false, false, "there is no highlighted control to click");
@@ -90,6 +90,10 @@ internal static partial class ActionSafety
                 return action.ScrollNotches == 0
                     ? new(false, false, "it does not say which way to scroll")
                     : new(true, false, null);
+
+            // Waiting does nothing at all.
+            case ActionKind.Wait:
+                return new(true, false, null);
 
             default:
                 return new(false, false, "CursorAI does not know how to do that");

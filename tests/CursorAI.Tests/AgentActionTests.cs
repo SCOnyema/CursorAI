@@ -480,3 +480,94 @@ public class ScrollAndElevationTests
         public Task WaitForUserAsync(WalkthroughStep step, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }
+
+public class TaskConversationTests
+{
+    private static ProposedAction? ReadAction(string action) =>
+        VisionTargetParser.TryParse(
+            $"I'll do it.\n{GuidanceBlock.Marker}\n{{\"status\":\"step\",\"action\":{action},\"risk\":\"none\",\"targets\":[]}}",
+            1000,
+            1000)!.Action;
+
+    [Fact]
+    public void ARightClick_AndAWait_AreRead()
+    {
+        Assert.Equal(new ProposedAction(ActionKind.RightClick), ReadAction("{\"type\":\"click\",\"button\":\"right\"}"));
+        Assert.Equal(new ProposedAction(ActionKind.Click), ReadAction("{\"type\":\"click\",\"button\":\"left\"}"));
+        Assert.Equal(new ProposedAction(ActionKind.Wait), ReadAction("{\"type\":\"wait\"}"));
+    }
+
+    [Fact]
+    public void ARightClick_NeedsATarget_AndWaitingIsAlwaysAllowed()
+    {
+        VisionTarget desktop = new("Desktop", new PhysicalScreenBounds(0, 0, 100, 100));
+
+        Assert.True(ActionSafety.Assess(new ProposedAction(ActionKind.RightClick), "I'll right-click the desktop.", [desktop]).Allowed);
+        Assert.False(ActionSafety.Assess(new ProposedAction(ActionKind.RightClick), "I'll right-click.", []).Allowed);
+
+        ActionAssessment wait = ActionSafety.Assess(new ProposedAction(ActionKind.Wait), "I'll wait for the page to load.", []);
+        Assert.True(wait.Allowed);
+        Assert.False(wait.Risky);
+    }
+
+    [Theory]
+    [InlineData("create a new folder on my desktop")]
+    [InlineData("please make a new tab")]
+    [InlineData("add a new slide")]
+    public void CreatingSomethingNew_IsATask(string request)
+    {
+        Assert.Equal(WalkthroughKind.Act, WalkthroughIntent.Classify(request));
+    }
+
+    [Theory]
+    [InlineData("make this paragraph shorter")]
+    [InlineData("create a new folder?")]
+    public void ContentRequestsAndQuestions_StayQuestions(string request)
+    {
+        Assert.Null(WalkthroughIntent.Classify(request));
+    }
+
+    [Theory]
+    [InlineData("stop", true)]
+    [InlineData("Cancel.", true)]
+    [InlineData("never mind", true)]
+    [InlineData("the medium size", false)]
+    [InlineData("stop at the second result", false)]
+    public void TypedStop_IsRecognised(string message, bool expected)
+    {
+        Assert.Equal(expected, WalkthroughIntent.IsStopRequest(message));
+    }
+
+    [Fact]
+    public void WhatTheUserTyped_IsSentWithTheNextStep()
+    {
+        WalkthroughContext context = new("buy cat toys for me", ["I'll click the search box."], Acting: true, UserMessages: ["the red one"]);
+        string prompt = VisionPromptBuilder.Build(Request(context));
+
+        Assert.Contains("What the user has typed to you since", prompt);
+        Assert.Contains("- the red one", prompt);
+        Assert.Contains("{\"type\":\"wait\"}", prompt);
+        Assert.Contains("{\"type\":\"click\",\"button\":\"right\"}", prompt);
+    }
+
+    [Fact]
+    public void WithNoMessages_NothingIsAdded()
+    {
+        string prompt = VisionPromptBuilder.Build(Request(new WalkthroughContext("open settings", [], Acting: true)));
+
+        Assert.DoesNotContain("What the user has typed to you since", prompt);
+    }
+
+    private static VisionRequest Request(WalkthroughContext context) => new(
+        context.Goal,
+        new byte[] { 1 },
+        1000,
+        1000,
+        DateTimeOffset.UnixEpoch,
+        new CapturedMonitorInfo(new PhysicalScreenBounds(0, 0, 1000, 1000), new PhysicalScreenBounds(0, 0, 1000, 1000), true),
+        new PhysicalScreenPoint(1, 1),
+        new PhysicalScreenPoint(1, 1),
+        new ForegroundWindowInfo(1, "Editor", "editor"),
+        requestsTargets: true,
+        walkthrough: context);
+}

@@ -11,7 +11,15 @@ namespace CursorAI.App.Vision;
 /// True when the user asked CursorAI to do the task, so each step may propose an action for
 /// them to approve; false when CursorAI only shows the way.
 /// </param>
-public sealed record WalkthroughContext(string Goal, IReadOnlyList<string> CompletedSteps, bool Acting = false);
+/// <param name="UserMessages">
+/// What the user typed while it was running, oldest first: answers to a question it asked,
+/// or corrections. Null or empty when they have said nothing since the request.
+/// </param>
+public sealed record WalkthroughContext(
+    string Goal,
+    IReadOnlyList<string> CompletedSteps,
+    bool Acting = false,
+    IReadOnlyList<string>? UserMessages = null);
 
 /// <summary>Where a walkthrough stands after one step's reply.</summary>
 public enum GuidanceStatus

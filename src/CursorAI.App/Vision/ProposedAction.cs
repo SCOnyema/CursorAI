@@ -13,7 +13,13 @@ public enum ActionKind
     Type,
 
     /// <summary>The mouse wheel, over the step's first target.</summary>
-    Scroll
+    Scroll,
+
+    /// <summary>A secondary-button click on the step's first target, to open a context menu.</summary>
+    RightClick,
+
+    /// <summary>Nothing to do yet: look again shortly, because something is still loading.</summary>
+    Wait
 }
 
 /// <summary>
@@ -21,7 +27,7 @@ public enum ActionKind
 /// only a proposal: nothing is performed until the user approves it, and code decides
 /// separately whether it is allowed at all.
 /// </summary>
-/// <param name="Kind">Click or key.</param>
+/// <param name="Kind">What to do.</param>
 /// <param name="Keys">For <see cref="ActionKind.Key"/>, the keys as written, e.g. "Ctrl+Shift+N".</param>
 /// <param name="Text">For <see cref="ActionKind.Type"/>, the text to type, exactly as proposed.</param>
 /// <param name="ScrollNotches">
