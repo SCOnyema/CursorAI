@@ -1,4 +1,4 @@
-# CursorAI — Full Project Brief
+# Gander AI — Full Project Brief
 
 **Snapshot date:** 2026-10-12
 **Purpose:** Self-contained context for a collaborating Claude chat with no repository access.
@@ -20,7 +20,7 @@
 **91/91 tests pass**, no test touches the network. Working tree clean at `2a5b831`.
 
 `[VERIFIED]` **The whole product loop works.** Press the Ask shortcut, speak a question,
-and CursorAI recognises it on-device, captures the monitor containing the cursor, asks the
+and Gander AI recognises it on-device, captures the monitor containing the cursor, asks the
 vision provider, prints the answer with model/latency/token metadata, and reads it aloud.
 Confirmed by the project owner on 2026-10-12.
 
@@ -37,9 +37,9 @@ dc59cb9 feat: implement vision provider selection and metadata reporting
 9b75f26 feat: add vision provider architecture
 5d84aea feat: add capture and cursor grounding
 70ec039 feat: add monitor screen capture foundation
-533d18a refactor: harden CursorAI lifecycle and cleanup
+533d18a refactor: harden Gander AI lifecycle and cleanup
 629ab5c feat: add global hotkey and visual feedback
-0ec40f4 feat: add CursorAI application state model
+0ec40f4 feat: add Gander AI application state model
 ```
 
 ### Shortcuts (changed 2026-10-12)
@@ -51,7 +51,7 @@ dc59cb9 feat: implement vision provider selection and metadata reporting
 | Vision, canned question | `Ctrl + Alt + D` | **D**escribe |
 
 Three adjacent home-row keys rather than four-key chords. All three are overridable via
-`CURSORAI_HOTKEY_ACTIVATE` / `_CAPTURE` / `_VISION`.
+`GANDER_HOTKEY_ACTIVATE` / `_CAPTURE` / `_VISION`.
 
 ### Everything resolved since this brief was first written
 
@@ -68,7 +68,7 @@ Three adjacent home-row keys rather than four-key chords. All three are overrida
 | Encode + file I/O blocked the UI thread | `[VERIFIED]` moved off-thread; BitBlt kept on it deliberately |
 | One hotkey conflict crashed the app at startup | `[VERIFIED]` degrades per-hotkey |
 | `Ctrl + Alt + Space` unavailable, and voice needed it | `[VERIFIED]` defaults moved; hotkeys configurable |
-| Provider choice required a recompile | `[VERIFIED]` `CURSORAI_VISION_PROVIDER` |
+| Provider choice required a recompile | `[VERIFIED]` `GANDER_VISION_PROVIDER` |
 | `IVisionProvider` did not express lifetime | `[VERIFIED]` extends `IDisposable`; App holds the interface |
 | `VisionResult` discarded model/usage/latency | `[VERIFIED]` all three carried; latency owned by `VisionService` |
 | Any writer could stomp the state mid-request | `[VERIFIED]` activity ownership; 5 tests pin it |
@@ -93,7 +93,7 @@ Three adjacent home-row keys rather than four-key chords. All three are overrida
 1. `[UNKNOWN]` **Multi-monitor and mixed-DPI.** Single-display machine; `CursorGrounding`'s
    negative-origin math has never executed. Matters more at V0.5, since an overlay has to
    land on the right monitor.
-2. ~~No way to quit.~~ **RESOLVED 2026-10-12.** `Ctrl + Alt + Q` shuts CursorAI down, and a
+2. ~~No way to quit.~~ **RESOLVED 2026-10-12.** `Ctrl + Alt + Q` shuts Gander AI down, and a
    single-instance mutex makes a second launch exit with an explanation instead of competing
    for the same hotkeys. `[VERIFIED]`: second launch exits code 2; a synthesized Ctrl + Alt + Q
    ended the first instance cleanly with code 0. A tray icon is deferred to V1.0 polish - it
@@ -113,9 +113,9 @@ Three adjacent home-row keys rather than four-key chords. All three are overrida
 
 ---
 
-## 1. What CursorAI is
+## 1. What Gander AI is
 
-CursorAI is a **Windows-native AI desktop companion**. A small always-on-top "buddy" follows the mouse cursor, can *see* the screen on demand, and — when complete — will listen to voice, answer aloud, and draw visual guidance on top of real UI elements to walk the user through tasks.
+Gander AI is a **Windows-native AI desktop companion**. A small always-on-top "buddy" follows the mouse cursor, can *see* the screen on demand, and — when complete — will listen to voice, answer aloud, and draw visual guidance on top of real UI elements to walk the user through tasks.
 
 It is **not** an editor plugin and not a chat window. The defining idea is **cursor grounding**: the question it answers is not "what is on screen" but *"what is the user pointing at, right now."* Every capture carries the cursor's exact pixel coordinates, and the prompt explicitly tells the model that the cursor may not be rendered in the image and to reason from the supplied coordinates instead.
 
@@ -131,16 +131,16 @@ Originally scaffolded by **OpenAI Codex** across six commits. Development stalle
 
 - **Language/runtime:** C#, .NET 10 (`net10.0-windows`), WPF, `Nullable` and `ImplicitUsings` enabled
 - **Platform:** Windows 11 Pro (dev machine: 10.0.26200)
-- **Tests:** xUnit 2.9.3 + coverlet, `InternalsVisibleTo("CursorAI.Tests")`
+- **Tests:** xUnit 2.9.3 + coverlet, `InternalsVisibleTo("GanderAI.Tests")`
 - **NuGet:** `Google.GenAI` 1.21.1, `OpenAI` 2.14.0
 - **Repo:** git, branch `main`, author Samuel Onyema
 
 ```
-CursorAI.sln
+GanderAI.sln
 README.md
 docs/architecture.md
 docs/project-brief.md          <- this file
-src/CursorAI.App/
+src/GanderAI.App/
   App.xaml(.cs)                 composition root; constructs GeminiVisionProvider
   MainWindow.xaml(.cs)          the buddy window + all three hotkey handlers
   BuddyPositioning.cs           pure: cursor -> clamped window position
@@ -175,7 +175,7 @@ src/CursorAI.App/
     GeminiVisionProvider.cs     raw HttpClient, Interactions API  <- ACTIVE
     OpenAIVisionProvider.cs     official OpenAI SDK, Responses API <- inactive
     GeminiApiErrorDiagnostics.cs  error formatting + secret redaction
-tests/CursorAI.Tests/
+tests/GanderAI.Tests/
   BuddyPositioningTests.cs (3)  BuddyStateManagerTests.cs (4)
   CursorGroundingTests.cs (4+)  DevelopmentCaptureStorageTests.cs (1)
   VisionServiceTests.cs (2)     GeminiVisionProviderTests.cs (7)
@@ -205,9 +205,9 @@ The `BuddyState` enum already contains `Responding` and `Guiding` with finished 
 9b75f26 feat: add vision provider architecture
 5d84aea feat: add capture and cursor grounding
 70ec039 feat: add monitor screen capture foundation
-533d18a refactor: harden CursorAI lifecycle and cleanup
+533d18a refactor: harden Gander AI lifecycle and cleanup
 629ab5c feat: add global hotkey and visual feedback
-0ec40f4 feat: add CursorAI application state model
+0ec40f4 feat: add Gander AI application state model
 ```
 
 One roadmap step per commit, with README and `docs/architecture.md` updated in the same commit. **The V0.3.3 work is currently uncommitted** — 5 new source files, 2 new test files, and edits to README, architecture doc, `App.xaml.cs`, `MainWindow.xaml.cs`, `NativeMethods.cs`, `HotkeyService.cs`, and the csproj.
@@ -235,7 +235,7 @@ The hard-coded development question is:
 
 ```powershell
 $env:GEMINI_API_KEY = "<key>"
-dotnet run --project .\src\CursorAI.App\CursorAI.App.csproj
+dotnet run --project .\src\GanderAI.App\GanderAI.App.csproj
 ```
 
 `[VERIFIED]` `GEMINI_API_KEY` is **not currently set** in the environment. There is no way to quit from the UI — close the terminal or use Task Manager.
@@ -385,7 +385,7 @@ Parse with `JsonDocument` and handle both shapes (if the root is an array, take 
 > display. Added `app.manifest` requesting PerMonitorV2 -> now `PROCESS_PER_MONITOR_AWARE`.
 > **Known discrepancy:** V2 is requested but V1 resolves (awareness 2, not 3). Removing the
 > legacy `dpiAware` element does not change it, so the downgrade comes from the WPF host.
-> V1 satisfies the only property CursorAI depends on - unvirtualised physical coordinates.
+> V1 satisfies the only property Gander AI depends on - unvirtualised physical coordinates.
 > **Multi-monitor remains unverified.**
 
 Original finding: `[VERIFIED]` There is no `app.manifest`, no `<ApplicationHighDpiMode>`, and nothing DPI-related in the generated `runtimeconfig.json`. The entire capture path assumes `GetCursorPos`, `GetMonitorInfo`, and `BitBlt` return true physical pixels — which holds only for a per-monitor-DPI-aware process. That currently depends on framework defaults rather than an explicit decision.
@@ -415,7 +415,7 @@ Original finding: `[READ]` `MainWindow.xaml.cs:107-108` performs BitBlt → PNG 
 `[READ]` `new HttpClient()` means the .NET default of 100 seconds. A hung request pins `_isVisionAnalysisRunning = true` and spins the buddy for a full 100 s with no UI cancel. Ironic, given how much care `FormatCancellation` takes to *report* the timeout value. Set an intentional ~30 s.
 
 ### 8. `Save(frame, Environment.CurrentDirectory)` with a parameter named `repositoryRoot`
-`[VERIFIED]` The mismatch is already observable: **three** `artifacts/` directories exist in the tree — repo root, `src/CursorAI.App/`, and `tests/CursorAI.Tests/`. The README's claim that captures land "beneath `artifacts/captures/`" is true only when launched from the repo root. Tests also write into the source tree (`tests/CursorAI.Tests/artifacts/verification`) instead of a temp directory.
+`[VERIFIED]` The mismatch is already observable: **three** `artifacts/` directories exist in the tree — repo root, `src/GanderAI.App/`, and `tests/GanderAI.Tests/`. The README's claim that captures land "beneath `artifacts/captures/`" is true only when launched from the repo root. Tests also write into the source tree (`tests/GanderAI.Tests/artifacts/verification`) instead of a temp directory.
 **Fix:** resolve a stable location (`AppContext.BaseDirectory` or `%LOCALAPPDATA%`), or rename the parameter and document the behavior.
 
 ### 9. `DevelopmentCaptureStorageTests` covers the one method nothing uses
